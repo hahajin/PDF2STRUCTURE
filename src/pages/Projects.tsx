@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/lib/supabase";
+import { Toolbox } from "@/features/toolbox/Toolbox";
 
 export interface Project {
   id: string;
@@ -124,6 +125,8 @@ export default function Projects() {
             <p className="text-sm text-muted-foreground mt-1">管理你的 PDF 图纸和标注项目</p>
           </div>
         </div>
+
+        <Toolbox />
 
         <div className="bg-card border border-border rounded-xl p-5 mb-8">
           <div className="flex items-center gap-2 mb-3">

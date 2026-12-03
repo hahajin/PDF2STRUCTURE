@@ -1,0 +1,29 @@
+// The toolbox is driven by this list. To add a tool: create its page component,
+// then add one entry here. It appears on the project list page and gets the
+// route /tools/<id>. Tool pages are loaded on demand.
+
+import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
+import { Sigma, type LucideIcon } from 'lucide-react';
+
+export interface ToolDef {
+  id: string;
+  title: string;
+  description: string;
+  icon: LucideIcon;
+  component: LazyExoticComponent<ComponentType>;
+}
+
+export const TOOLS: ToolDef[] = [
+  {
+    id: 'section-properties',
+    title: 'Section properties',
+    description: 'Area, centroid, I, Z, S, r, Q for standard, composite and polygon sections',
+    icon: Sigma,
+    component: lazy(
+      () => import('./tools/section-properties/SectionPropertiesTool'),
+    ),
+  },
+];
+
+export const getTool = (id: string | undefined) =>
+  TOOLS.find((tool) => tool.id === id);

@@ -13,6 +13,7 @@ import { AuthProvider, useAuth } from "@/contexts/AuthContext";
 import Landing from "@/pages/Landing";
 import Auth from "@/pages/Auth";
 import Projects from "@/pages/Projects";
+import ToolPage from "@/features/toolbox/ToolPage";
 import { EditorShell } from "@/components/editor/EditorShell"; // 保持你原有的编辑器入口
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -57,6 +58,12 @@ function AppRouter() {
       <Route path="/projects">
         <ProtectedRoute>
           <Projects />
+        </ProtectedRoute>
+      </Route>
+
+      <Route path="/tools/:toolId">
+        <ProtectedRoute>
+          <ToolPage />
         </ProtectedRoute>
       </Route>
 

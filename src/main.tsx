@@ -5,6 +5,7 @@ import { Provider } from 'react-redux'
 import { store } from './app/store' 
 import App from './App.tsx'
 import './index.css' // 确保创建此文件并写入 @import "tailwindcss";
+import './styles/spreadsheet-ui/index.css'
 
 // 轻量级 Store 配置，按需添加 reducer
 // const store = configureStore({
