@@ -3,7 +3,7 @@
 // route /tools/<id>. Tool pages are loaded on demand.
 
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
-import { Sigma, Spline, type LucideIcon } from 'lucide-react';
+import { Sigma, Spline, Warehouse, type LucideIcon } from 'lucide-react';
 
 export interface ToolDef {
   id: string;
@@ -30,6 +30,14 @@ export const TOOLS: ToolDef[] = [
       'Continuous beams with cantilevers: timber, concrete and steel sections, NZ load combinations, V / M / deflection and code checks',
     icon: Spline,
     component: lazy(() => import('./tools/beam-fea/BeamFeaTool')),
+  },
+  {
+    id: 'portal-frame',
+    title: '2D portal frame',
+    description:
+      'Portal frame with pinned or fixed bases: steel sections, point and trapezoidal member loads, load combinations, reactions, M / V / N and deflected shape',
+    icon: Warehouse,
+    component: lazy(() => import('./tools/portal-frame/PortalFrameTool')),
   },
 ];
 

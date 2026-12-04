@@ -6,11 +6,12 @@
 // loads chart sits top right; the shear, moment and deflection diagrams are
 // stacked together in one figure in the lower part of the page.
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Check, Copy, RotateCcw } from 'lucide-react';
 
 import { gridKeyDown } from '../../gridKeyDown';
-import { formatNumber, parseNumber } from '../../units';
+import { FieldGrid, Label, NumCell, SelCell, f, isBad, type Field } from '../../sheetCells';
+import { parseNumber } from '../../units';
 import { ForceDiagrams, GeometryChart } from './BeamDiagrams';
 import {
   ACTION_KINDS, isBeamError, solveBeam,
@@ -181,8 +182,6 @@ function numericStrings(s: State): string[] {
   ];
 }
 
-const isBad = (text: string) => text.trim() !== '' && !Number.isFinite(parseNumber(text));
-
 function buildInput(s: State): BeamInput {
   const combos = s.combos.map((c) =>
     c.id === 'ULS-GQ'
@@ -214,94 +213,6 @@ function buildInput(s: State): BeamInput {
     })),
     selected: s.selected,
   };
-}
-
-// ---------------------------------------------------------------------------
-// Small cell components
-// ---------------------------------------------------------------------------
-
-function NumCell({
-  value, onChange, row, col, disabled, placeholder, title,
-}: {
-  value: string; onChange: (v: string) => void; row?: number; col?: string;
-  disabled?: boolean; placeholder?: string; title?: string;
-}) {
-  return (
-    <td className="sx-edit">
-      <input
-        className="sx-cell"
-        value={value}
-        disabled={disabled}
-        placeholder={placeholder}
-        title={title}
-        inputMode="decimal"
-        spellCheck={false}
-        aria-invalid={!disabled && isBad(value)}
-        data-r={row}
-        data-c={col}
-        onChange={(e) => onChange(e.target.value)}
-        onFocus={(e) => e.target.select()}
-      />
-    </td>
-  );
-}
-
-function SelCell({
-  value, options, onChange, disabled,
-}: { value: string; options: string[]; onChange: (v: string) => void; disabled?: boolean }) {
-  return (
-    <td className="sx-edit">
-      <select
-        className="sx-cell sx-cell-text"
-        value={value}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value)}
-      >
-        {options.map((o) => (
-          <option key={o} value={o}>{o}</option>
-        ))}
-      </select>
-    </td>
-  );
-}
-
-const Label = ({ children, title }: { children: ReactNode; title?: string }) => (
-  <td className="bf-label" title={title ?? (typeof children === 'string' ? children : undefined)}>{children}</td>
-);
-
-const f = (v: number | null | undefined) =>
-  v === null || v === undefined || !Number.isFinite(v) ? '-' : formatNumber(Number(v.toPrecision(5)));
-
-interface Field { label: string; title?: string; cell: ReactNode }
-
-/** Two fields per row: label | input | label | input, like the sheet. */
-function FieldGrid({ fields }: { fields: Field[] }) {
-  const rows: Field[][] = [];
-  for (let i = 0; i < fields.length; i += 2) rows.push(fields.slice(i, i + 2));
-  return (
-    <div className="sx-scroll"><table className="sx-table bf-table bf-fixed">
-      <colgroup><col style={{ width: '30%' }} /><col style={{ width: '20%' }} /><col style={{ width: '30%' }} /><col style={{ width: '20%' }} /></colgroup>
-      <tbody>
-        {rows.map((row, i) => (
-          <tr key={i}>
-            {row.map((field) => (
-              <FieldPair key={field.label} field={field} />
-            ))}
-            {row.length === 1 && (<><td className="bf-label" /><td /></>)}
-          </tr>
-        ))}
-      </tbody>
-    </table></div>
-  );
-}
-
-function FieldPair({ field }: { field: Field }) {
-  return (
-    <>
-      <Label title={field.title}>{field.label}</Label>
-      {field.cell}
-    </>
-  );
 }
 
 // ---------------------------------------------------------------------------
