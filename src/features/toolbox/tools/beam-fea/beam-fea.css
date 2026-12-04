@@ -98,3 +98,38 @@
   letter-spacing: 0;
   font-weight: 500;
 }
+
+/* Field grids always fit their panel: fixed layout, labels truncate, selects shrink. */
+.bf-table.bf-fixed {
+  table-layout: fixed;
+}
+
+.bf-table.bf-fixed td.bf-label {
+  max-width: none;
+}
+
+.bf-table select.sx-cell {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.bf-table .sx-cell {
+  min-width: 0;
+}
+
+.bf-table td.bf-note {
+  min-width: 180px;
+}
+
+.bf-table td.bf-calc {
+  min-width: 56px;
+}
+
+.bf-top > *,
+.bf-two > * {
+  min-width: 0;
+}
+
+.sx-panel {
+  overflow: hidden;
+}

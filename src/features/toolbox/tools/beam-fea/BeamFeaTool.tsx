@@ -266,7 +266,7 @@ function SelCell({
 }
 
 const Label = ({ children, title }: { children: ReactNode; title?: string }) => (
-  <td className="bf-label" title={title}>{children}</td>
+  <td className="bf-label" title={title ?? (typeof children === 'string' ? children : undefined)}>{children}</td>
 );
 
 const f = (v: number | null | undefined) =>
@@ -279,7 +279,7 @@ function FieldGrid({ fields }: { fields: Field[] }) {
   const rows: Field[][] = [];
   for (let i = 0; i < fields.length; i += 2) rows.push(fields.slice(i, i + 2));
   return (
-    <table className="sx-table bf-table">
+    <div className="sx-scroll"><table className="sx-table bf-table bf-fixed">
       <colgroup><col style={{ width: '30%' }} /><col style={{ width: '20%' }} /><col style={{ width: '30%' }} /><col style={{ width: '20%' }} /></colgroup>
       <tbody>
         {rows.map((row, i) => (
@@ -291,7 +291,7 @@ function FieldGrid({ fields }: { fields: Field[] }) {
           </tr>
         ))}
       </tbody>
-    </table>
+    </table></div>
   );
 }
 
@@ -477,7 +477,7 @@ export default function BeamFeaTool() {
                 { label: 'Total length (m)', cell: <td className="bf-calc">{f(supportX[supportX.length - 1] + val(state.lc2))}</td> },
               ]}
             />
-            <table className="sx-table bf-table">
+            <div className="sx-scroll"><table className="sx-table bf-table">
               <thead>
                 <tr><th>Support</th><th className="sx-num">x (m)</th><th>Type</th></tr>
               </thead>
@@ -494,7 +494,7 @@ export default function BeamFeaTool() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           </section>
 
           <section className="sx-panel">
@@ -519,14 +519,15 @@ export default function BeamFeaTool() {
             <h3 className="sx-panel-title">3  Section</h3>
             <FieldGrid fields={sectionFields} />
             {concrete && (
-              <table className="sx-table bf-table">
+              <div className="sx-scroll"><table className="sx-table bf-table bf-fixed">
+                <colgroup><col style={{ width: '30%' }} /><col style={{ width: '20%' }} /><col style={{ width: '30%' }} /><col style={{ width: '20%' }} /></colgroup>
                 <tbody>
                   {barRow('b1n', 'b1d', circular ? 'Bottom bars (unused)' : 'Bottom bars, layer 1')}
                   {!circular && barRow('b2n', 'b2d', 'Bottom bars, layer 2')}
                   {!circular && barRow('tn', 'td', 'Top bars')}
                   {circular && barRow('rn', 'rd', 'Ring bars')}
                 </tbody>
-              </table>
+              </table></div>
             )}
             {result && (
               <p className="sx-note">
@@ -555,7 +556,7 @@ export default function BeamFeaTool() {
           {result && (
             <section className="sx-panel">
               <h3 className="sx-panel-title">Material and section properties</h3>
-              <table className="sx-table bf-table">
+              <div className="sx-scroll"><table className="sx-table bf-table">
                 <tbody>
                   {result.props.map((p) => (
                     <tr key={p.label}>
@@ -575,7 +576,7 @@ export default function BeamFeaTool() {
                     <td className="bf-note">{result.checkNote}</td>
                   </tr>
                 </tbody>
-              </table>
+              </table></div>
             </section>
           )}
         </div>
@@ -585,7 +586,7 @@ export default function BeamFeaTool() {
       <div className="bf-two" onKeyDown={gridKeyDown}>
         <section className="sx-panel">
           <h3 className="sx-panel-title">4  Point loads (kN, down +)</h3>
-          <table className="sx-table bf-table">
+          <div className="sx-scroll"><table className="sx-table bf-table">
             <thead><tr><th className="sx-rownum" /><th>x (m)</th><th>P (kN)</th><th>Load case</th></tr></thead>
             <tbody>
               {state.points.map((p, i) => (
@@ -597,12 +598,12 @@ export default function BeamFeaTool() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </section>
 
         <section className="sx-panel">
           <h3 className="sx-panel-title">Distributed loads (kN/m, down +)</h3>
-          <table className="sx-table bf-table">
+          <div className="sx-scroll"><table className="sx-table bf-table">
             <thead><tr><th className="sx-rownum" /><th>Load case</th><th>x1 (m)</th><th>x2 (m)</th><th>w1</th><th>w2 (blank = w1)</th></tr></thead>
             <tbody>
               {state.dists.map((d, i) => (
@@ -616,7 +617,7 @@ export default function BeamFeaTool() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </section>
       </div>
 
@@ -626,7 +627,7 @@ export default function BeamFeaTool() {
           <div className="bf-two">
             <section className="sx-panel">
               <h3 className="sx-panel-title">5  Results - {result.combos[result.chosen].id}</h3>
-              <table className="sx-table bf-table">
+              <div className="sx-scroll"><table className="sx-table bf-table">
                 <thead><tr><th>Support</th><th className="sx-num">x (m)</th><th className="sx-num">Reaction R (kN)</th><th className="sx-num">Moment (kNm)</th></tr></thead>
                 <tbody>
                   {result.reactions.map((r, i) => (
@@ -638,8 +639,8 @@ export default function BeamFeaTool() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
-              <table className="sx-table bf-table">
+              </table></div>
+              <div className="sx-scroll"><table className="sx-table bf-table">
                 <thead><tr><th>Governing value</th><th className="sx-num">Value</th><th className="sx-num">at x (m)</th></tr></thead>
                 <tbody>
                   {result.governing.map((g) => (
@@ -650,12 +651,12 @@ export default function BeamFeaTool() {
                     </tr>
                   ))}
                 </tbody>
-              </table>
+              </table></div>
             </section>
 
             <section className="sx-panel">
               <h3 className="sx-panel-title">6  Code checks</h3>
-              <table className="sx-table bf-table">
+              <div className="sx-scroll"><table className="sx-table bf-table">
                 <thead><tr><th>Check</th><th className="sx-num">Demand</th><th className="sx-num">Capacity</th><th className="sx-num">Ratio</th><th>Status</th></tr></thead>
                 <tbody>
                   {result.checks.map((c) => (
@@ -672,12 +673,12 @@ export default function BeamFeaTool() {
                     <td className="bf-label">{result.fvLabel}</td><td className="bf-calc" colSpan={2}>{f(result.fvValue)}</td>
                   </tr>
                 </tbody>
-              </table>
+              </table></div>
               <p className={`bf-pass-bar ${result.pass ? 'bf-ok' : 'bf-fail'}`}>{result.overall}</p>
               <p className="sx-note">{result.envelope}</p>
 
               {result.rc && (
-                <table className="sx-table bf-table">
+                <div className="sx-scroll"><table className="sx-table bf-table">
                   <thead>
                     <tr><th>Reinforced concrete (SLS combination {result.rc.comboId})</th><th className="sx-num">Sagging</th><th className="sx-num">Hogging</th></tr>
                   </thead>
@@ -721,7 +722,7 @@ export default function BeamFeaTool() {
                       <td className="bf-calc" colSpan={2}>{f(result.rc.Vc)} | {f(result.rc.Vs)} | {f(result.rc.phiVn)}</td>
                     </tr>
                   </tbody>
-                </table>
+                </table></div>
               )}
               {result.rc && <p className="sx-note">{result.rc.notes}</p>}
             </section>
@@ -761,7 +762,7 @@ export default function BeamFeaTool() {
                         ].join(' ')}
                         onClick={() => r.active && pick(c.id)}
                       >
-                        <td className="bf-label">{c.id}</td>
+                        <td className="bf-label" style={{ minWidth: 70 }}>{c.id}</td>
                         <td className="bf-label">{c.state}</td>
                         <NumCell value={linked ? state.gf : c.g} disabled={linked} row={i} col="cg" onChange={(v) => setCombo(i, { g: v })} />
                         <NumCell value={linked ? state.qf : c.q} disabled={linked} row={i} col="cq" placeholder="psi" onChange={(v) => setCombo(i, { q: v })} />
