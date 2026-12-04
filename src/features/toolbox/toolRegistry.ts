@@ -3,7 +3,7 @@
 // route /tools/<id>. Tool pages are loaded on demand.
 
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
-import { Sigma, type LucideIcon } from 'lucide-react';
+import { Sigma, Spline, type LucideIcon } from 'lucide-react';
 
 export interface ToolDef {
   id: string;
@@ -22,6 +22,14 @@ export const TOOLS: ToolDef[] = [
     component: lazy(
       () => import('./tools/section-properties/SectionPropertiesTool'),
     ),
+  },
+  {
+    id: 'beam-fea',
+    title: '1D beam FEA',
+    description:
+      'Continuous beams with cantilevers: timber, concrete and steel sections, NZ load combinations, V / M / deflection and code checks',
+    icon: Spline,
+    component: lazy(() => import('./tools/beam-fea/BeamFeaTool')),
   },
 ];
 
