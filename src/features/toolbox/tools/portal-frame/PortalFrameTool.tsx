@@ -386,46 +386,6 @@ export default function PortalFrameTool() {
               <span>loads shown factored for the active case</span>
             </div>
           </section>
-
-          <section className="sx-panel" onKeyDown={gridKeyDown}>
-            <h3 className="sx-panel-title">5  Load cases and combination factors (click a row to analyse it)</h3>
-            <div className="sx-scroll"><table className="sx-table bf-table">
-              <thead>
-                <tr>
-                  <th>Case / combination</th>
-                  {CASE_NAMES.map((n) => (<th key={n}>{n.replace(/ \(.\)/, '')}</th>))}
-                  <th>Kind</th>
-                </tr>
-              </thead>
-              <tbody>
-                {cases.map((c, i) => {
-                  const isCombo = c.kind === 'Combo';
-                  const ci = i - CASE_NAMES.length;
-                  return (
-                    <tr
-                      key={c.name}
-                      className={['bf-pick', i === selIndex ? 'bf-selected' : ''].join(' ')}
-                      onClick={() => set({ selected: i })}
-                    >
-                      <td className="bf-label" style={{ minWidth: 150 }}>{c.name}</td>
-                      {c.factors.map((fv, j) =>
-                        isCombo ? (
-                          <NumCell key={j} value={state.combos[ci].f[j]} row={ci} col={`cf${j}`} onChange={(v) => setCombo(ci, j, v)} />
-                        ) : (
-                          <td key={j} className="bf-calc">{f(fv)}</td>
-                        ),
-                      )}
-                      <td className="bf-label">{c.kind}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table></div>
-            <p className="sx-note">
-              Single cases have unit factors; combination factors are examples - edit to suit and check them against
-              AS/NZS 1170.0 and the project criteria.
-            </p>
-          </section>
         </div>
       </div>
 
@@ -489,6 +449,46 @@ export default function PortalFrameTool() {
           loads only). Glob X: to the right (+X). Loc X: along the member, node i to node j. Loc Y: outward normal (left
           of node i to j); wall pressure = negative. a, b: distance from the start (node i) of the member. Load rows with
           zero magnitude are ignored. Members: 1 = nodes 1-2 (left column), 2 = 2-3, 3 = 3-4, 4 = 4-5 (right column).
+        </p>
+      </section>
+
+      <section className="sx-panel bf-full" onKeyDown={gridKeyDown}>
+        <h3 className="sx-panel-title">5  Load cases and combination factors (click a row to analyse it)</h3>
+        <div className="sx-scroll"><table className="sx-table bf-table">
+          <thead>
+            <tr>
+              <th>Case / combination</th>
+              {CASE_NAMES.map((n) => (<th key={n}>{n.replace(/ \(.\)/, '')}</th>))}
+              <th>Kind</th>
+            </tr>
+          </thead>
+          <tbody>
+            {cases.map((c, i) => {
+              const isCombo = c.kind === 'Combo';
+              const ci = i - CASE_NAMES.length;
+              return (
+                <tr
+                  key={c.name}
+                  className={['bf-pick', i === selIndex ? 'bf-selected' : ''].join(' ')}
+                  onClick={() => set({ selected: i })}
+                >
+                  <td className="bf-label" style={{ minWidth: 150 }}>{c.name}</td>
+                  {c.factors.map((fv, j) =>
+                    isCombo ? (
+                      <NumCell key={j} value={state.combos[ci].f[j]} row={ci} col={`cf${j}`} onChange={(v) => setCombo(ci, j, v)} />
+                    ) : (
+                      <td key={j} className="bf-calc">{f(fv)}</td>
+                    ),
+                  )}
+                  <td className="bf-label">{c.kind}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table></div>
+        <p className="sx-note">
+          Single cases have unit factors; combination factors are examples - edit to suit and check them against
+          AS/NZS 1170.0 and the project criteria.
         </p>
       </section>
 
