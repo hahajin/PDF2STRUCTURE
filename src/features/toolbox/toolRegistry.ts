@@ -3,7 +3,7 @@
 // route /tools/<id>. Tool pages are loaded on demand.
 
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
-import { Sigma, Spline, Warehouse, Wind, type LucideIcon } from 'lucide-react';
+import { ArrowDownToLine, Sigma, Spline, Warehouse, Wind, type LucideIcon } from 'lucide-react';
 
 export interface ToolDef {
   id: string;
@@ -46,6 +46,14 @@ export const TOOLS: ToolDef[] = [
       'Gravity, wind, snow and earthquake loads to AS/NZS 1170.0 / .2 / .3 and NZS 1170.5, one tab per load case, with combinations and parts',
     icon: Wind,
     component: lazy(() => import('./tools/nzs1170-loads/NzsLoadsTool')),
+  },
+  {
+    id: 'differential-settlement',
+    title: 'Differential settlement',
+    description:
+      'Polygon foundation on layered ground: raft, edge beams, wall strips, pads and bridge piles, settlement contour map, tilt and angular distortion',
+    icon: ArrowDownToLine,
+    component: lazy(() => import('./tools/differential-settlement/DifferentialSettlementTool')),
   },
 ];
 
