@@ -1,37 +1,32 @@
-// Page shell for a tool: a slim header with a way back, then the tool itself.
-// Styled with the portable spreadsheet-ui classes, not with Tailwind.
-
 import { Suspense } from 'react';
-import { useLocation, useRoute } from 'wouter';
+import { Link, useRoute } from 'wouter';
 import { ArrowLeft } from 'lucide-react';
 
+import { useAuth } from '@/contexts/AuthContext';
 import { getTool } from './toolRegistry';
+import '@/styles/spreadsheet-ui/index.css';
 
 export default function ToolPage() {
   const [, params] = useRoute('/tools/:toolId');
-  const [, navigate] = useLocation();
+  const { user, profile, tenantId } = useAuth();
   const tool = getTool(params?.toolId);
+  const storageKey = JSON.stringify(['toolbox.v1', profile, tenantId, user?.id, tool?.id]);
 
   return (
     <div className="sx-page">
       <header className="sx-page-header">
-        <button
-          type="button"
-          className="sx-btn"
-          onClick={() => navigate('/projects')}
-          title="Back to the project list"
-        >
-          <ArrowLeft size={13} />
-          Projects
-        </button>
+        <Link href="/projects" className="sx-btn">
+          <ArrowLeft size={13} aria-hidden="true" />
+          Back to Projects
+        </Link>
         <h1 className="sx-page-title">{tool ? tool.title : 'Tool not found'}</h1>
         {tool && <span className="sx-page-subtitle">Toolbox</span>}
       </header>
 
       <main className="sx-page-body sx-root">
         {tool ? (
-          <Suspense fallback={<p className="sx-note">Loading…</p>}>
-            <tool.component />
+          <Suspense fallback={<p className="sx-note" role="status">Loading…</p>}>
+            <tool.component key={storageKey} storageKey={storageKey} />
           </Suspense>
         ) : (
           <p className="sx-note sx-error">
