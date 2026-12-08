@@ -8,9 +8,9 @@ import '@/styles/spreadsheet-ui/index.css';
 
 export default function ToolPage() {
   const [, params] = useRoute('/tools/:toolId');
-  const { user, profile, tenantId } = useAuth();
+  const { user } = useAuth();
   const tool = getTool(params?.toolId);
-  const storageKey = JSON.stringify(['toolbox.v1', profile, tenantId, user?.id, tool?.id]);
+  const storageKey = JSON.stringify(['toolbox.v1', user?.id, tool?.id]);
 
   return (
     <div className="sx-page">

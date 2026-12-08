@@ -1,30 +1,51 @@
-import React, { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import { FileText, FolderOpen, Plus, Trash2, LogOut, Pencil, Printer, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
-import type { UIProject } from '@/lib/backend/projects';
+import { supabase } from "@/lib/supabase";
 import { Toolbox } from "@/features/toolbox/Toolbox";
 
-export type Project = UIProject;
+export interface Project {
+  id: string;
+  name: string;
+  user_id: string;
+  created_at: string;
+}
 
 export default function Projects() {
   const [, navigate] = useLocation();
-  const { user, signOut, projects: projectProvider, projectListCache } = useAuth();
-  const userId = user?.id ?? '';
-  const getSnapshot = useCallback(() => projectListCache.getSnapshot(projectProvider, userId), [projectListCache, projectProvider, userId]);
-  const snapshot = useSyncExternalStore(projectListCache.subscribe, getSnapshot, getSnapshot);
-  const projects = snapshot.projects ?? [];
-  const loading = snapshot.projects === null && !snapshot.error;
+  const { user, signOut } = useAuth();
+  const userId = user?.id;
+  // null until the first successful load
+  const [list, setList] = useState<Project[] | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const projects = list ?? [];
+  const loading = list === null && !loadError;
   const [newProjectName, setNewProjectName] = useState("");
   const [creating, setCreating] = useState(false);
 
+  const loadProjects = useCallback(async () => {
+    if (!userId) return;
+    setRefreshing(true);
+    setLoadError(null);
+    const { data, error } = await supabase
+      .from("projects")
+      .select("*")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false });
+    if (error) setLoadError(error.message);
+    else setList(data ?? []);
+    setRefreshing(false);
+  }, [userId]);
+
   useEffect(() => {
-    if (!user) { navigate("/login"); return; }
-    void projectListCache.load(projectProvider, user.id);
-  }, [user?.id, navigate, projectProvider, projectListCache]);
+    if (!userId) { navigate("/login"); return; }
+    void loadProjects();
+  }, [userId, navigate, loadProjects]);
 
   async function handleCreate() {
     const name = newProjectName.trim();
@@ -32,12 +53,19 @@ export default function Projects() {
     if (!user) return;
 
     setCreating(true);
-    try {
-      await projectListCache.mutate(projectProvider, user.id, () => projectProvider.create(name, user.id), (previous, data) => [data, ...previous.filter(project => project.id !== data.id)]);
+    const { data, error } = await supabase
+      .from("projects")
+      .insert([{ name, user_id: user.id }])
+      .select()
+      .single();
+    if (error) {
+      toast.error("Failed to create project: " + error.message);
+    } else {
+      setList((previous) => [data, ...(previous ?? [])]);
       setNewProjectName("");
       toast.success("Project created.");
-    } catch (error) { toast.error(error instanceof Error ? error.message : 'Failed to create project'); }
-    finally { setCreating(false); }
+    }
+    setCreating(false);
   }
 
   async function handleDelete(project: Project) {
@@ -45,21 +73,21 @@ export default function Projects() {
     const confirmed = window.confirm(`Delete project "${project.name}"?`);
     if (!confirmed) return;
 
-    try {
-      await projectListCache.mutate(projectProvider, user.id, () => projectProvider.remove(project.id), previous => previous.filter((p) => p.id !== project.id));
-      toast.success("Project deleted.");
-    } catch (error) { toast.error(error instanceof Error ? error.message : 'Failed to delete project'); }
+    const { error } = await supabase.from("projects").delete().eq("id", project.id);
+    if (error) { toast.error("Failed to delete project: " + error.message); return; }
+    setList((previous) => previous?.filter((p) => p.id !== project.id) ?? null);
+    toast.success("Project deleted.");
   }
 
   async function handleRename(project: Project) {
     if (!user) return;
-    const name = window.prompt("Enter a new project name", project.name);
-    if (name === null || !name.trim()) return;
+    const name = window.prompt("Enter a new project name", project.name)?.trim();
+    if (!name) return;
 
-    try {
-      await projectListCache.mutate(projectProvider, user.id, () => projectProvider.rename(project.id, name.trim()), previous => previous.map((p) => (p.id === project.id ? { ...p, name: name.trim() } : p)));
-      toast.success("Project renamed.");
-    } catch (error) { toast.error(error instanceof Error ? error.message : 'Failed to rename project'); }
+    const { error } = await supabase.from("projects").update({ name }).eq("id", project.id);
+    if (error) { toast.error("Failed to rename project: " + error.message); return; }
+    setList((previous) => previous?.map((p) => (p.id === project.id ? { ...p, name } : p)) ?? null);
+    toast.success("Project renamed.");
   }
 
   async function handleLogout() {
@@ -119,18 +147,18 @@ export default function Projects() {
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <h2 id="project-list-heading" className="font-medium">Projects</h2>
               <div className="flex items-center gap-3">
-                <span role="status" className="text-xs text-muted-foreground">{snapshot.refreshing && snapshot.projects !== null ? 'Updating projects…' : `${projects.length} projects`}</span>
-                <Button variant="outline" size="sm" disabled={snapshot.refreshing} onClick={() => { if (user) void projectListCache.load(projectProvider, user.id, true); }} className="gap-2">
+                <span role="status" className="text-xs text-muted-foreground">{refreshing && list !== null ? 'Updating projects…' : `${projects.length} projects`}</span>
+                <Button variant="outline" size="sm" disabled={refreshing} onClick={() => void loadProjects()} className="gap-2">
                   <RefreshCw className="h-4 w-4" />Refresh projects
                 </Button>
               </div>
             </div>
 
-            {snapshot.error && <div role="alert" className="mb-4 break-words text-sm text-destructive">{snapshot.projects !== null ? 'Could not update projects. Showing the previously loaded list. ' : 'Could not load projects. '}{snapshot.error} · Use Refresh projects to retry.</div>}
+            {loadError && <div role="alert" className="mb-4 break-words text-sm text-destructive">{list !== null ? 'Could not update projects. Showing the previously loaded list. ' : 'Could not load projects. '}{loadError} · Use Refresh projects to retry.</div>}
 
             {loading ? (
               <div role="status" className="text-sm text-muted-foreground py-12 text-center">Loading projects...</div>
-            ) : snapshot.projects === null ? null : projects.length === 0 ? (
+            ) : list === null ? null : projects.length === 0 ? (
               <div className="border border-dashed border-border rounded-xl py-20 text-center">
                 <FolderOpen className="w-10 h-10 mx-auto text-muted-foreground mb-3" />
                 <p className="font-medium">No projects yet</p>

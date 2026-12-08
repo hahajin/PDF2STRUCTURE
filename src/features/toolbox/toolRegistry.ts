@@ -3,7 +3,7 @@
 // route /tools/<id>. Tool pages are loaded on demand.
 
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
-import { Activity, ArrowDownToLine, BrickWall, Grid3x3, Landmark, RectangleHorizontal, Sigma, Spline, Warehouse, Wind, type LucideIcon } from 'lucide-react';
+import { Link2, Bolt, Activity, ArrowDownToLine, BrickWall, Grid3x3, Landmark, RectangleHorizontal, Sigma, Spline, Warehouse, Wind, type LucideIcon } from 'lucide-react';
 import type { ToolProps } from './useToolState';
 
 export const TOOL_SERIES = [
@@ -116,6 +116,24 @@ export const TOOLS: ToolDef[] = [
     description: 'Gravity, wind, snow and earthquake loads, load combinations and component forces',
     icon: Wind,
     component: lazy(() => import('./tools/nzs1170-loads/NzsLoadsTool')),
+  },
+  {
+    id: 'fin-plate-connection',
+    series: 'steel',
+    title: 'Fin plate connection',
+    description:
+      'Bolted fin plate shear connection to NZS 3404: bolt shear, bearing and tear-out, block shear, plate checks, detailing limits, longitudinal and cross-section drawings',
+    icon: Bolt,
+    component: lazy(() => import('./tools/bolt-connection/FinPlateTool')),
+  },
+  {
+    id: 'beam-splice-connection',
+    series: 'steel',
+    title: 'Beam splice connection',
+    description:
+      'Bolted flange and web plate beam splice to NZS 3404: bolt group, bearing and tear-out, block shear, splice plate checks, detailing limits, longitudinal and cross-section drawings',
+    icon: Link2,
+    component: lazy(() => import('./tools/bolt-connection/BeamSpliceTool')),
   },
 ];
 
