@@ -3,7 +3,7 @@
 // route /tools/<id>. Tool pages are loaded on demand.
 
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
-import { Link2, Bolt, Activity, ArrowDownToLine, BrickWall, Grid3x3, Landmark, RectangleHorizontal, Sigma, Spline, Warehouse, Wind, type LucideIcon } from 'lucide-react';
+import { Link2, Bolt, Activity, ArrowDownToLine, BrickWall, Grid3x3, Landmark, RectangleHorizontal, Sigma, Spline, Warehouse, Wind, Wrench, type LucideIcon } from 'lucide-react';
 import type { ToolProps } from './useToolState';
 
 export const TOOL_SERIES = [
@@ -72,6 +72,15 @@ export const TOOLS: ToolDef[] = [
       'BRANZ capacity-designed (PDE / CPE) check of a light timber plywood shear wall: overstrength shear flow, chord, plate and connector checks, deformation components D1-D6, fastener slip, drift and ductility, equivalent stick model',
     icon: BrickWall,
     component: lazy(() => import('./tools/plywood-shear-wall/PlywoodShearWallTool')),
+  },
+  {
+    id: 'timber-screw-connection',
+    series: 'timber',
+    title: 'Timber screw connection (NZS AS 1720.1)',
+    description:
+      'Single-shear timber-to-timber screwed lap splice to the NZS AS 1720.1:2022 format: Johansen yield-model capacity per screw (six modes), group capacity N_d with effective screw number, spacing / end / edge / penetration checks, net-section tension of both members, plan, elevation and section drawings, editable lookup tables',
+    icon: Wrench,
+    component: lazy(() => import('./tools/timber-screw-connection/TimberScrewConnectionTool')),
   },
   {
     id: 'concrete-beam',
