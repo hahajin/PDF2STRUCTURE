@@ -1,0 +1,33 @@
+/* Bolt connection tool: layout on top of the beam tool's bf-* classes and the sx-* sheet styles. */
+
+.bc-top {
+  display: grid;
+  grid-template-columns: minmax(0, 560px) minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 10px;
+  align-items: start;
+}
+
+.bc-top > * {
+  min-width: 0;
+}
+
+@media (max-width: 960px) {
+  .bc-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Check table: group heading rows and a wrapping note column. */
+.bf-table td.bc-group {
+  font-weight: 600;
+  color: var(--sx-fg);
+  background: var(--sx-bg-hover);
+  max-width: none;
+}
+
+.bf-table td.bc-note {
+  white-space: normal;
+  min-width: 160px;
+  max-width: 320px;
+}

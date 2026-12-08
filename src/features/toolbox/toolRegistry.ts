@@ -3,7 +3,7 @@
 // route /tools/<id>. Tool pages are loaded on demand.
 
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
-import { ArrowDownToLine, Sigma, Spline, Warehouse, Wind, type LucideIcon } from 'lucide-react';
+import { ArrowDownToLine, Bolt, Sigma, Spline, Warehouse, Wind, type LucideIcon } from 'lucide-react';
 
 export interface ToolDef {
   id: string;
@@ -54,6 +54,14 @@ export const TOOLS: ToolDef[] = [
       'Polygon foundation on layered ground: raft, edge beams, wall strips, pads and bridge piles, settlement contour map, tilt and angular distortion',
     icon: ArrowDownToLine,
     component: lazy(() => import('./tools/differential-settlement/DifferentialSettlementTool')),
+  },
+  {
+    id: 'bolt-connection',
+    title: 'Steel bolt connection',
+    description:
+      'Bolted fin plate and beam splice connections to NZS 3404: bolt shear, bearing and tear-out, block shear, plate checks, detailing limits, longitudinal and cross-section drawings',
+    icon: Bolt,
+    component: lazy(() => import('./tools/bolt-connection/BoltConnectionTool')),
   },
 ];
 
