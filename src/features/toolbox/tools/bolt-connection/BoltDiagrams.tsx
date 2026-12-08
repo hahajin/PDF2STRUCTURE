@@ -244,10 +244,24 @@ function EndSection({
 // Fin plate: longitudinal section (elevation)
 // ---------------------------------------------------------------------------
 
+/**
+ * Where the supported beam is deeper than the clear depth between the supporting member's flanges
+ * its flanges are coped back (and the web notched to clear them) so that only the web reaches the fin plate.
+ */
+function finCope(beam: SecDims, sup: SecDims) {
+  const channel = sup.family === 'PFC';
+  const coped = !channel && beam.d / 2 > sup.d / 2 - sup.tf;
+  const len = coped ? Math.max(sup.b / 2 - sup.tw / 2 + 10, 0) : 0;
+  const webHalf = coped ? Math.min((beam.d - 2 * beam.tf) / 2, sup.d / 2 - sup.tf - 5) : (beam.d - 2 * beam.tf) / 2;
+  return { coped, len, webHalf };
+}
+
 export function FinLongitudinal({ geo }: { geo: FinGeometry }) {
   const { beam, sup, gap, t, hp, Lp, bolts, nr, nc, p, g, a1, e1, e2, ex, df, dh } = geo;
   const hw = beam.d - 2 * beam.tf;
-  const xR = Lp + Math.max(70, 0.3 * Lp);
+  const { coped, len: cope, webHalf } = finCope(beam, sup);
+  const xc = coped ? Math.max(cope, gap) : gap; // flanges start here
+  const xR = Math.max(Lp, xc) + Math.max(70, 0.3 * Lp);
   const channel = sup.family === 'PFC';
   const supLeft = channel ? -sup.b : -sup.tw / 2 - sup.b / 2;
   // the supporting member is cut short (break lines) so a deep member does not shrink the beam
@@ -256,7 +270,7 @@ export function FinLongitudinal({ geo }: { geo: FinGeometry }) {
   const supH = Math.min(sup.d / 2, tall);
 
   const box: Box = { x0: Math.min(supLeft, -30), x1: xR, y0: -tall, y1: tall };
-  const f = useFrame(box, { t: 60, b: 58, l: 70, r: 16 });
+  const f = useFrame(box, { t: 60, b: coped ? 76 : 58, l: 70, r: 16 });
   const { X, Y } = f;
   const xs = [a1, ...(nc > 1 ? [a1 + g] : [])];
   const dimY = (Y(-tall) + 22);
@@ -279,13 +293,16 @@ export function FinLongitudinal({ geo }: { geo: FinGeometry }) {
             <line x1={X(-sup.tw) - 8} y1={Y(-supH)} x2={X(0) + 8} y2={Y(-supH)} stroke="currentColor" strokeWidth={0.8} strokeDasharray="5 2" />
           </>
         )}
-        <Txt x={X(-sup.tw) - 6} y={Y(supH) + 12} anchor="end" size={FONT - 1}>{`Supporting ${sup.name}`}</Txt>
+        <Txt x={X(-sup.tw) - 6} y={Y(-supH) + 14} anchor="end" size={FONT - 1}>{`Supporting ${sup.name}`}</Txt>
       </g>
 
       {/* supported beam */}
-      <Rect f={f} x0={gap} x1={xR} y0={beam.d / 2 - beam.tf} y1={beam.d / 2} fill={COLOR.beamFill} stroke={COLOR.beam} />
-      <Rect f={f} x0={gap} x1={xR} y0={-beam.d / 2} y1={-beam.d / 2 + beam.tf} fill={COLOR.beamFill} stroke={COLOR.beam} />
-      <Rect f={f} x0={gap} x1={xR} y0={-hw / 2} y1={hw / 2} fill={COLOR.beamFill} stroke={COLOR.beam} opacity={0.14} />
+      <Rect f={f} x0={xc} x1={xR} y0={beam.d / 2 - beam.tf} y1={beam.d / 2} fill={COLOR.beamFill} stroke={COLOR.beam} />
+      <Rect f={f} x0={xc} x1={xR} y0={-beam.d / 2} y1={-beam.d / 2 + beam.tf} fill={COLOR.beamFill} stroke={COLOR.beam} />
+      <Rect f={f} x0={xc} x1={xR} y0={-hw / 2} y1={hw / 2} fill={COLOR.beamFill} stroke={COLOR.beam} opacity={0.14} />
+      {coped && xc > gap && (
+        <Rect f={f} x0={gap} x1={xc} y0={-webHalf} y1={webHalf} fill={COLOR.beamFill} stroke={COLOR.beam} opacity={0.14} />
+      )}
       <Break f={f} x={xR} y0={-beam.d / 2} y1={beam.d / 2} />
 
       {/* fin plate in front of the web */}
@@ -310,6 +327,7 @@ export function FinLongitudinal({ geo }: { geo: FinGeometry }) {
 
       {/* dimensions along the bottom */}
       <DimH x1={X(0)} x2={X(gap)} y={dimY} yRef={Y(-beam.d / 2)} label={`${n1(gap)}`} />
+      {coped && <DimH x1={X(0)} x2={X(xc)} y={Y(-tall) + 58} yRef={Y(-beam.d / 2)} label={`flange cope ${n1(xc)}`} />}
       <DimH x1={X(0)} x2={X(a1)} y={dimY2} yRef={Y(-hp / 2)} label={`a1 ${n1(a1)}`} />
       {nc > 1 && <DimH x1={X(a1)} x2={X(a1 + g)} y={dimY2} yRef={Y(-hp / 2)} label={`g ${n1(g)}`} />}
       <DimH x1={X(xs[xs.length - 1])} x2={X(Lp)} y={dimY2} yRef={Y(-hp / 2)} label={`e2 ${n1(e2)}`} />
@@ -324,7 +342,7 @@ export function FinLongitudinal({ geo }: { geo: FinGeometry }) {
         ));
       })()}
       <Txt x={X(Lp / 2)} y={Y(hp / 2) - 4} size={FONT - 1}>{`PL ${n1(hp)} x ${n1(Lp)} x ${n1(t)}`}</Txt>
-      <Txt x={X(gap + (xR - gap) / 2)} y={Y(beam.d / 2) - 5} size={FONT - 1}>{`${beam.name}  (M${df} bolts, hole dia ${dh})`}</Txt>
+      <Txt x={X(xc + (xR - xc) / 2)} y={Y(beam.d / 2) - 5} size={FONT - 1}>{`${beam.name}  (M${df} bolts, hole dia ${dh})`}</Txt>
     </Svg>
   );
 }
@@ -334,7 +352,10 @@ export function FinLongitudinal({ geo }: { geo: FinGeometry }) {
 // ---------------------------------------------------------------------------
 
 export function FinCross({ geo }: { geo: FinGeometry }) {
-  const { beam, sup, t, hp, bolts, nc, df } = geo;
+  const { beam, sup, t, hp, bolts, nc, df, a1 } = geo;
+  const { coped, len: cope, webHalf } = finCope(beam, sup);
+  const xc = Math.max(cope, geo.gap);
+  const cut = coped && a1 < xc; // the section passes through the coped zone
   const rows = Array.from(new Set(bolts.map((b) => b.y))).sort((a, b) => b - a);
   const tall = beam.d / 2;
   const half = beam.b / 2;
@@ -360,7 +381,28 @@ export function FinCross({ geo }: { geo: FinGeometry }) {
       <Txt x={X(-half)} y={Y(tall) - 22} anchor="start" size={FONT - 1}>{`${sup.name} behind (dashed outline)`}</Txt>
 
       {/* supported beam cut */}
-      <EndSection f={f} s={beam} zc={0} fill={COLOR.beamFill} stroke={COLOR.beam} opacity={0.55} />
+      {cut ? (
+        <Rect f={f} x0={-beam.tw / 2} x1={beam.tw / 2} y0={-webHalf} y1={webHalf} fill={COLOR.beamFill} stroke={COLOR.beam} opacity={0.55} />
+      ) : (
+        <EndSection f={f} s={beam} zc={0} fill={COLOR.beamFill} stroke={COLOR.beam} opacity={0.55} />
+      )}
+      {cut && (() => {
+        const sx = Math.min(sup.b / 2, half * 1.3);
+        const sy = Math.min(sup.d / 2, tall);
+        return (
+          <>
+            <Rect f={f} x0={-sx} x1={sx} y0={sy - sup.tf} y1={sy} fill={COLOR.support} stroke={COLOR.support} opacity={0.3} />
+            <Rect f={f} x0={-sx} x1={sx} y0={-sy} y1={-sy + sup.tf} fill={COLOR.support} stroke={COLOR.support} opacity={0.3} />
+          </>
+        );
+      })()}
+      {cut && (
+        <>
+          <Rect f={f} x0={-beam.b / 2} x1={beam.b / 2} y0={beam.d / 2 - beam.tf} y1={beam.d / 2} fill="none" stroke={COLOR.beam} dash="4 3" />
+          <Rect f={f} x0={-beam.b / 2} x1={beam.b / 2} y0={-beam.d / 2} y1={-beam.d / 2 + beam.tf} fill="none" stroke={COLOR.beam} dash="4 3" />
+        </>
+      )}
+      {cut && <Txt x={X(0)} y={Y(tall) - 6} size={FONT - 1}>{`beam flanges coped back ${n1(xc)} (dashed), web only`}</Txt>}
 
       {/* fin plate cut, on the right of the web */}
       <Rect f={f} x0={zPlate0} x1={zPlate1} y0={-hp / 2} y1={hp / 2} fill={COLOR.plate} stroke={COLOR.plate} opacity={0.45} width={1.4} />
