@@ -31,3 +31,8 @@
   min-width: 160px;
   max-width: 320px;
 }
+
+/* Keep each drawing within the screen height; the viewBox keeps the aspect ratio and centres it. */
+.bc-top .bf-svg {
+  max-height: min(52vh, 460px);
+}

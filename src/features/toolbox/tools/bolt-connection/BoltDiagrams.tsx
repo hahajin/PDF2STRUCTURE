@@ -23,7 +23,8 @@ const COLOR = {
 
 const FONT = 9.5;
 const W = 620;
-const PAD = 26;
+const PAD = 30;
+const MAX_H = 440;
 
 const n1 = (v: number) => String(Number(v.toFixed(1)));
 
@@ -33,11 +34,20 @@ const n1 = (v: number) => String(Number(v.toFixed(1)));
 
 interface Box { x0: number; x1: number; y0: number; y1: number }
 
-function useFrame(box: Box) {
-  const s = (W - 2 * PAD) / (box.x1 - box.x0);
-  const H = (box.y1 - box.y0) * s + 2 * PAD;
-  const X = (x: number) => PAD + (x - box.x0) * s;
-  const Y = (y: number) => PAD + (box.y1 - y) * s;
+interface Margin { t: number; b: number; l: number; r: number }
+
+/**
+ * Scale a drawing so that its content box fits W wide and MAX_H high, with a pixel margin on each
+ * side for dimensions and labels (those are placed in pixels, so they stay clear at any scale).
+ */
+function useFrame(box: Box, m: Margin) {
+  const bw = box.x1 - box.x0;
+  const bh = box.y1 - box.y0;
+  const s = Math.min((W - 2 * PAD - m.l - m.r) / bw, (MAX_H - 2 * PAD - m.t - m.b) / bh);
+  const H = bh * s + 2 * PAD + m.t + m.b;
+  const ox = PAD + m.l + ((W - 2 * PAD - m.l - m.r) - bw * s) / 2;
+  const X = (x: number) => ox + (x - box.x0) * s;
+  const Y = (y: number) => PAD + m.t + (box.y1 - y) * s;
   const L = (mm: number) => mm * s;
   return { s, H, X, Y, L };
 }
@@ -240,23 +250,36 @@ export function FinLongitudinal({ geo }: { geo: FinGeometry }) {
   const xR = Lp + Math.max(70, 0.3 * Lp);
   const channel = sup.family === 'PFC';
   const supLeft = channel ? -sup.b : -sup.tw / 2 - sup.b / 2;
-  const tall = Math.max(beam.d, sup.d) / 2;
+  // the supporting member is cut short (break lines) so a deep member does not shrink the beam
+  const tall = Math.max(beam.d / 2, hp / 2) + 50;
+  const supCut = sup.d / 2 > tall;
+  const supH = Math.min(sup.d / 2, tall);
 
-  const box: Box = { x0: Math.min(supLeft, -30) - 14, x1: xR + 14, y0: -tall - 62, y1: tall + 50 };
-  const f = useFrame(box);
+  const box: Box = { x0: Math.min(supLeft, -30), x1: xR, y0: -tall, y1: tall };
+  const f = useFrame(box, { t: 60, b: 58, l: 70, r: 16 });
   const { X, Y } = f;
   const xs = [a1, ...(nc > 1 ? [a1 + g] : [])];
-  const dimY = Y(-tall - 22);
-  const dimY2 = Y(-tall - 40);
+  const dimY = (Y(-tall) + 22);
+  const dimY2 = (Y(-tall) + 40);
 
   return (
     <Svg f={f} label="Fin plate connection, longitudinal section">
       {/* supporting member, end on, behind the plate */}
       <g>
-        <Rect f={f} x0={supLeft} x1={channel ? 0 : supLeft + sup.b} y0={sup.d / 2 - sup.tf} y1={sup.d / 2} fill={COLOR.support} stroke={COLOR.support} opacity={0.28} />
-        <Rect f={f} x0={supLeft} x1={channel ? 0 : supLeft + sup.b} y0={-sup.d / 2} y1={-sup.d / 2 + sup.tf} fill={COLOR.support} stroke={COLOR.support} opacity={0.28} />
-        <Rect f={f} x0={-sup.tw} x1={0} y0={-sup.d / 2 + sup.tf} y1={sup.d / 2 - sup.tf} fill={COLOR.support} stroke={COLOR.support} opacity={0.4} />
-        <Txt x={X(supLeft)} y={Y(sup.d / 2) - 5} anchor="start" size={FONT - 1}>{`Supporting ${sup.name}`}</Txt>
+        {!supCut && (
+          <>
+            <Rect f={f} x0={supLeft} x1={channel ? 0 : supLeft + sup.b} y0={sup.d / 2 - sup.tf} y1={sup.d / 2} fill={COLOR.support} stroke={COLOR.support} opacity={0.28} />
+            <Rect f={f} x0={supLeft} x1={channel ? 0 : supLeft + sup.b} y0={-sup.d / 2} y1={-sup.d / 2 + sup.tf} fill={COLOR.support} stroke={COLOR.support} opacity={0.28} />
+          </>
+        )}
+        <Rect f={f} x0={-sup.tw} x1={0} y0={-(supCut ? supH : sup.d / 2 - sup.tf)} y1={supCut ? supH : sup.d / 2 - sup.tf} fill={COLOR.support} stroke={COLOR.support} opacity={0.4} />
+        {supCut && (
+          <>
+            <line x1={X(-sup.tw) - 8} y1={Y(supH)} x2={X(0) + 8} y2={Y(supH)} stroke="currentColor" strokeWidth={0.8} strokeDasharray="5 2" />
+            <line x1={X(-sup.tw) - 8} y1={Y(-supH)} x2={X(0) + 8} y2={Y(-supH)} stroke="currentColor" strokeWidth={0.8} strokeDasharray="5 2" />
+          </>
+        )}
+        <Txt x={X(-sup.tw) - 6} y={Y(supH) + 12} anchor="end" size={FONT - 1}>{`Supporting ${sup.name}`}</Txt>
       </g>
 
       {/* supported beam */}
@@ -280,17 +303,17 @@ export function FinLongitudinal({ geo }: { geo: FinGeometry }) {
 
       {/* section A-A mark through the first bolt column */}
       <g stroke="currentColor" strokeWidth={0.8} opacity={0.75}>
-        <line x1={X(a1)} y1={Y(tall + 8)} x2={X(a1)} y2={Y(hp / 2) - 14} strokeDasharray="6 2 1 2" />
-        <polygon points={`${X(a1)},${Y(tall + 20)} ${X(a1) - 7},${Y(tall + 20) + 4} ${X(a1) - 7},${Y(tall + 20) - 4}`} fill="currentColor" />
+        <line x1={X(a1)} y1={(Y(tall) - 8)} x2={X(a1)} y2={Y(hp / 2) - 14} strokeDasharray="6 2 1 2" />
+        <polygon points={`${X(a1)},${(Y(tall) - 20)} ${X(a1) - 7},${(Y(tall) - 20) + 4} ${X(a1) - 7},${(Y(tall) - 20) - 4}`} fill="currentColor" />
       </g>
-      <Txt x={X(a1) + 4} y={Y(tall + 18)} anchor="start" bold>A</Txt>
+      <Txt x={X(a1) + 4} y={(Y(tall) - 18)} anchor="start" bold>A</Txt>
 
       {/* dimensions along the bottom */}
       <DimH x1={X(0)} x2={X(gap)} y={dimY} yRef={Y(-beam.d / 2)} label={`${n1(gap)}`} />
       <DimH x1={X(0)} x2={X(a1)} y={dimY2} yRef={Y(-hp / 2)} label={`a1 ${n1(a1)}`} />
       {nc > 1 && <DimH x1={X(a1)} x2={X(a1 + g)} y={dimY2} yRef={Y(-hp / 2)} label={`g ${n1(g)}`} />}
       <DimH x1={X(xs[xs.length - 1])} x2={X(Lp)} y={dimY2} yRef={Y(-hp / 2)} label={`e2 ${n1(e2)}`} />
-      <DimH x1={X(0)} x2={X(ex)} y={Y(tall + 30)} yRef={Y(0)} label={`e ${n1(ex)} to bolt centroid`} />
+      <DimH x1={X(0)} x2={X(ex)} y={(Y(tall) - 30)} yRef={Y(0)} label={`e ${n1(ex)} to bolt centroid`} />
 
       {/* vertical chain on the right: e1, p, e1 */}
       {(() => {
@@ -318,8 +341,8 @@ export function FinCross({ geo }: { geo: FinGeometry }) {
   const headL = df * 0.65;
   const nutR = df * 0.8 + 4;
 
-  const box: Box = { x0: -half - 38, x1: half + 52, y0: -tall - 50, y1: tall + 40 };
-  const f = useFrame(box);
+  const box: Box = { x0: -half, x1: half, y0: -tall, y1: tall };
+  const f = useFrame(box, { t: 36, b: 56, l: 56, r: 64 });
   const { X, Y } = f;
   const zPlate0 = beam.tw / 2;
   const zPlate1 = beam.tw / 2 + t;
@@ -328,11 +351,13 @@ export function FinCross({ geo }: { geo: FinGeometry }) {
 
   return (
     <Svg f={f} label="Fin plate connection, section A-A">
-      {/* supporting member behind: web face on, flanges edge on */}
-      <Rect f={f} x0={-sup.b / 2} x1={sup.b / 2} y0={-sup.d / 2} y1={sup.d / 2} fill={COLOR.support} stroke={COLOR.support} opacity={0.1} dash="4 3" />
-      <Rect f={f} x0={-sup.b / 2} x1={sup.b / 2} y0={sup.d / 2 - sup.tf} y1={sup.d / 2} fill={COLOR.support} stroke={COLOR.support} opacity={0.25} dash="4 3" />
-      <Rect f={f} x0={-sup.b / 2} x1={sup.b / 2} y0={-sup.d / 2} y1={-sup.d / 2 + sup.tf} fill={COLOR.support} stroke={COLOR.support} opacity={0.25} dash="4 3" />
-      <Txt x={X(-half) + 4} y={Y(tall) - 24} anchor="start" size={FONT - 1}>{`${sup.name} behind (dashed)`}</Txt>
+      {/* supporting member behind, drawn as a dashed outline clamped to the drawing area */}
+      {(() => {
+        const sx = Math.min(sup.b / 2, half * 1.3);
+        const sy = Math.min(sup.d / 2, tall + 18 / f.s);
+        return <Rect f={f} x0={-sx} x1={sx} y0={-sy} y1={sy} fill={COLOR.support} stroke={COLOR.support} opacity={0.08} dash="4 3" />;
+      })()}
+      <Txt x={X(-half)} y={Y(tall) - 22} anchor="start" size={FONT - 1}>{`${sup.name} behind (dashed outline)`}</Txt>
 
       {/* supported beam cut */}
       <EndSection f={f} s={beam} zc={0} fill={COLOR.beamFill} stroke={COLOR.beam} opacity={0.55} />
@@ -368,12 +393,12 @@ export function SpliceLongitudinal({ geo }: { geo: SpliceGeometry }) {
   const hw = beam.d - 2 * beam.tf;
   const X0 = Math.max(fHalf, wHalf) + 60;
   const top = beam.d / 2 + outerT + df * 0.65;
-  const box: Box = { x0: -X0 - 12, x1: X0 + 12, y0: -top - 80, y1: top + 70 };
-  const f = useFrame(box);
+  const box: Box = { x0: -X0, x1: X0, y0: -top, y1: top };
+  const f = useFrame(box, { t: 60, b: 78, l: 16, r: 16 });
   const { X, Y } = f;
-  const yTopDim = Y(top + 24);
-  const yBotDim = Y(-top - 20);
-  const yBotDim2 = Y(-top - 38);
+  const yTopDim = (Y(top) - 24);
+  const yBotDim = (Y(-top) + 20);
+  const yBotDim2 = (Y(-top) + 38);
 
   const fx = (c: number) => gap / 2 + fA1 + c * fP;
   const wx = (c: number) => gap / 2 + wA1 + c * wPh;
@@ -423,12 +448,12 @@ export function SpliceLongitudinal({ geo }: { geo: SpliceGeometry }) {
       )}
 
       {/* joint centre line */}
-      <line x1={X(0)} y1={Y(top + 14)} x2={X(0)} y2={Y(-top - 10)} stroke="currentColor" strokeWidth={0.8} strokeDasharray="8 2 2 2" opacity={0.7} />
+      <line x1={X(0)} y1={(Y(top) - 14)} x2={X(0)} y2={(Y(-top) + 10)} stroke="currentColor" strokeWidth={0.8} strokeDasharray="8 2 2 2" opacity={0.7} />
 
       {/* section B-B mark through the first flange bolt column */}
       <g stroke="currentColor" strokeWidth={0.8} opacity={0.75}>
-        <line x1={X(fx(0))} y1={Y(top + 4)} x2={X(fx(0))} y2={Y(top + 12)} />
-        <polygon points={`${X(fx(0))},${Y(top + 14)} ${X(fx(0)) - 7},${Y(top + 14) + 4} ${X(fx(0)) - 7},${Y(top + 14) - 4}`} fill="currentColor" />
+        <line x1={X(fx(0))} y1={(Y(top) - 4)} x2={X(fx(0))} y2={(Y(top) - 12)} />
+        <polygon points={`${X(fx(0))},${(Y(top) - 14)} ${X(fx(0)) - 7},${(Y(top) - 14) + 4} ${X(fx(0)) - 7},${(Y(top) - 14) - 4}`} fill="currentColor" />
       </g>
 
       {/* flange dimensions on top */}
@@ -452,8 +477,8 @@ export function SpliceLongitudinal({ geo }: { geo: SpliceGeometry }) {
         ));
       })()}
 
-      <Txt x={X(0)} y={Y(-top - 58)} size={FONT - 1} bold>joint</Txt>
-      <Txt x={X(X0)} y={Y(top + 48)} anchor="end" size={FONT - 1}>{`${beam.name}, M${df} bolts, hole dia ${dh}${both ? ', web plates both sides' : ''}`}</Txt>
+      <Txt x={X(0)} y={(Y(-top) + 68)} size={FONT - 1} bold>joint</Txt>
+      <Txt x={X(X0)} y={(Y(top) - 48)} anchor="end" size={FONT - 1}>{`${beam.name}, M${df} bolts, hole dia ${dh}${both ? ', web plates both sides' : ''}`}</Txt>
     </Svg>
   );
 }
@@ -469,8 +494,8 @@ export function SpliceCross({ geo }: { geo: SpliceGeometry }) {
   const hw = beam.d - 2 * beam.tf;
   const half = Math.max(beam.b, outerB) / 2;
   const tall = beam.d / 2 + outerT + df * 0.65;
-  const box: Box = { x0: -half - 40, x1: half + 40, y0: -tall - 64, y1: tall + 36 };
-  const f = useFrame(box);
+  const box: Box = { x0: -half, x1: half, y0: -tall, y1: tall };
+  const f = useFrame(box, { t: 66, b: 56, l: 56, r: 64 });
   const { X, Y } = f;
   const rowsZ = Array.from({ length: fNrow }, (_, r) => ((fNrow - 1) / 2 - r) * fG);
   const rc = Math.max(0, (beam.b - beam.tw) / 2 - geo.innerB);
@@ -516,7 +541,7 @@ export function SpliceCross({ geo }: { geo: SpliceGeometry }) {
         />
       ))}
 
-      <Txt x={X(0)} y={Y(tall + 34)} size={FONT - 1}>through the flange bolts, web bolts at their rows</Txt>
+      <Txt x={X(0)} y={(Y(tall) - 46)} size={FONT - 1}>through the flange bolts, web bolts at their rows</Txt>
       <DimV y1={Y(yT)} y2={Y(-yT)} x={X(-half) - 18} xRef={X(-beam.b / 2)} label={`d ${n1(beam.d)}`} />
       <DimV y1={Y(hwp / 2)} y2={Y(-hwp / 2)} x={X(half) + 26} xRef={X(beam.tw / 2 + wT)} label={`web plate ${n1(hwp)}`} />
       <DimH x1={X(-outerB / 2)} x2={X(outerB / 2)} y={Y(-yT - outerT) + 18} yRef={Y(-yT - outerT)} label={`outer plate ${n1(outerB)} x ${n1(outerT)}`} />
