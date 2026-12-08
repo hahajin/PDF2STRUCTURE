@@ -3,7 +3,7 @@
 // route /tools/<id>. Tool pages are loaded on demand.
 
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
-import { ArrowDownToLine, Bolt, Sigma, Spline, Warehouse, Wind, type LucideIcon } from 'lucide-react';
+import { ArrowDownToLine, Bolt, Link2, Sigma, Spline, Warehouse, Wind, type LucideIcon } from 'lucide-react';
 
 export interface ToolDef {
   id: string;
@@ -56,12 +56,20 @@ export const TOOLS: ToolDef[] = [
     component: lazy(() => import('./tools/differential-settlement/DifferentialSettlementTool')),
   },
   {
-    id: 'bolt-connection',
-    title: 'Steel bolt connection',
+    id: 'fin-plate-connection',
+    title: 'Fin plate connection',
     description:
-      'Bolted fin plate and beam splice connections to NZS 3404: bolt shear, bearing and tear-out, block shear, plate checks, detailing limits, longitudinal and cross-section drawings',
+      'Bolted fin plate shear connection to NZS 3404: bolt shear, bearing and tear-out, block shear, plate checks, detailing limits, longitudinal and cross-section drawings',
     icon: Bolt,
-    component: lazy(() => import('./tools/bolt-connection/BoltConnectionTool')),
+    component: lazy(() => import('./tools/bolt-connection/FinPlateTool')),
+  },
+  {
+    id: 'beam-splice-connection',
+    title: 'Beam splice connection',
+    description:
+      'Bolted flange and web plate beam splice to NZS 3404: bolt group, bearing and tear-out, block shear, splice plate checks, detailing limits, longitudinal and cross-section drawings',
+    icon: Link2,
+    component: lazy(() => import('./tools/bolt-connection/BeamSpliceTool')),
   },
 ];
 

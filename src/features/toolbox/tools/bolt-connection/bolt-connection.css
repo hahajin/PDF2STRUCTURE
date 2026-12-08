@@ -34,5 +34,10 @@
 
 /* Keep each drawing within the screen height; the viewBox keeps the aspect ratio and centres it. */
 .bc-top .bf-svg {
-  max-height: min(52vh, 460px);
+  max-height: min(72vh, 680px);
+}
+
+.bc-title {
+  font-size: 13px;
+  color: var(--sx-fg);
 }

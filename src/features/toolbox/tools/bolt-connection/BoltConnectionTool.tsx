@@ -14,7 +14,7 @@ import '../beam-fea/beam-fea.css';
 import { DEFAULT_DESIGNATION, steelNames, type SteelFamily } from '../beam-fea/steelSections';
 import { FinCross, FinLongitudinal, SpliceCross, SpliceLongitudinal } from './BoltDiagrams';
 import {
-  CONN_TYPES, isBoltError, solveBolt, type BoltInput, type BoltResult, type CheckRow, type ConnType,
+  isBoltError, solveBolt, type BoltInput, type BoltResult, type CheckRow, type ConnType,
 } from './boltCalc';
 import { BOLT_GRADES, BOLT_SIZES, PLATE_GRADES, SECTION_GRADES, findBoltSize } from './boltData';
 import './bolt-connection.css';
@@ -40,7 +40,7 @@ interface State {
   spWbNr: string; spWbNc: string; spWbPv: string; spWbPh: string; spWbA1: string; spWbE1: string; spWbE2: string;
 }
 
-const STORAGE_KEY = 'toolbox.bolt-connection.v1';
+const storageKey = (t: ConnType) => `toolbox.bolt-${t === 'Fin plate' ? 'fin-plate' : 'beam-splice'}.v1`;
 const BEAM_FAMILIES: SteelFamily[] = ['UB', 'UC'];
 const SUP_FAMILIES: SteelFamily[] = ['UB', 'UC', 'PFC'];
 const THREADS = ['Threads in shear plane', 'Threads excluded'];
@@ -61,8 +61,8 @@ const defaultState = (): State => ({
   spWbNr: '3', spWbNc: '2', spWbPv: '70', spWbPh: '60', spWbA1: '40', spWbE1: '40', spWbE2: '40',
 });
 
-function normalise(s: State): State {
-  const next = { ...s };
+function normalise(s: State, fixed: ConnType): State {
+  const next = { ...s, type: fixed };
   if (!BEAM_FAMILIES.includes(next.family as SteelFamily)) next.family = 'UB';
   if (!steelNames(next.family as SteelFamily).includes(next.designation)) {
     next.designation = DEFAULT_DESIGNATION[next.family as SteelFamily];
@@ -73,18 +73,17 @@ function normalise(s: State): State {
   }
   if (!findBoltSize(next.boltSize)) next.boltSize = 'M20';
   if (!BOLT_GRADES.some((g) => g.name === next.boltGrade)) next.boltGrade = '8.8/S';
-  if (!CONN_TYPES.includes(next.type)) next.type = 'Fin plate';
   return next;
 }
 
-function loadState(): State {
+function loadState(fixed: ConnType): State {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw) return normalise({ ...defaultState(), ...(JSON.parse(raw) as Partial<State>) });
+    const raw = window.localStorage.getItem(storageKey(fixed));
+    if (raw) return normalise({ ...defaultState(), ...(JSON.parse(raw) as Partial<State>) }, fixed);
   } catch {
     // Fall through to the defaults.
   }
-  return defaultState();
+  return normalise(defaultState(), fixed);
 }
 
 const num = (text: string) => parseNumber(text);
@@ -126,19 +125,19 @@ function activeNumeric(s: State): string[] {
 // Page
 // ---------------------------------------------------------------------------
 
-export default function BoltConnectionTool() {
-  const [state, setState] = useState<State>(loadState);
+export default function BoltConnectionTool({ connType }: { connType: ConnType }) {
+  const [state, setState] = useState<State>(() => loadState(connType));
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      window.localStorage.setItem(storageKey(connType), JSON.stringify(state));
     } catch {
       // Storage can be blocked; the tool works without it.
     }
-  }, [state]);
+  }, [state, connType]);
 
-  const set = (patch: Partial<State>) => setState((s) => normalise({ ...s, ...patch }));
+  const set = (patch: Partial<State>) => setState((s) => normalise({ ...s, ...patch }, connType));
 
   const hasBad = useMemo(() => activeNumeric(state).some(isBad), [state]);
   const input = useMemo(() => buildInput(state), [state]);
@@ -151,8 +150,8 @@ export default function BoltConnectionTool() {
   const isFin = state.type === 'Fin plate';
 
   const reset = () => {
-    try { window.localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
-    setState(defaultState());
+    try { window.localStorage.removeItem(storageKey(connType)); } catch { /* ignore */ }
+    setState(normalise(defaultState(), connType));
   };
 
   const copy = async () => {
@@ -195,7 +194,6 @@ export default function BoltConnectionTool() {
     nc('V', 'Design shear V* (kN)'),
     nc('M', 'Design moment M* (kNm)', isFin ? 'Not used for the fin plate: the eccentricity moment is taken from V* e' : undefined, isFin),
     nc('N', 'Design axial N* (kN, +ve tension)'),
-    sc('type', 'Connection type', CONN_TYPES),
   ];
 
   const materials: Field[] = [
@@ -263,16 +261,7 @@ export default function BoltConnectionTool() {
   return (
     <>
       <div className="sx-toolbar">
-        <label className="sx-field">
-          Connection
-          <select
-            className="sx-select"
-            value={state.type}
-            onChange={(e) => set({ type: e.target.value as ConnType })}
-          >
-            {CONN_TYPES.map((t) => (<option key={t} value={t}>{t}</option>))}
-          </select>
-        </label>
+        <strong className="bc-title">{isFin ? 'Fin plate shear connection' : 'Beam splice connection'}</strong>
         <span className="sx-panel-actions" style={{ marginLeft: 'auto' }}>
           <button type="button" className="sx-btn" onClick={copy} disabled={!result} title="Copy the results as text">
             {copied ? <Check size={13} /> : <Copy size={13} />}

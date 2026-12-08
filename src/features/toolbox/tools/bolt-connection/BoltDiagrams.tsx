@@ -23,8 +23,8 @@ const COLOR = {
 
 const FONT = 9.5;
 const W = 620;
-const PAD = 30;
-const MAX_H = 440;
+const PAD = 18;
+const MAX_H = 540;
 
 const n1 = (v: number) => String(Number(v.toFixed(1)));
 
