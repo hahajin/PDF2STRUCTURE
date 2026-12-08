@@ -395,9 +395,12 @@ function solveFinPlate(
   c.max(D, 'Fin plate max edge distance (e1, e2)', 'cl 9.6.4', Math.max(e1, e2), Math.min(12 * t, 150));
   c.max(D, 'Plate height + clearance to flanges', 'practice', hp + 2 * inp.clr, hw);
   c.min(D, 'Number of bolts', 'practice', 2, nr * nc, 'no.');
+  // The fin plate is welded to the supporting member's web, so it must fit between that member's flanges.
+  c.max(D, 'Plate height + clearance within supporting web (clear of flanges)', 'practice',
+    hp + 2 * inp.clr, sup.d - 2 * sup.tf, 'mm');
   if (sec.d > sup.d - 2 * sup.tf) {
     c.info(D, 'Supported beam deeper than clear depth between supporting flanges', 'practice',
-      'The beam would clash with the supporting flanges. It needs a cope, which is not designed here.');
+      'The beam flanges are coped back and the web notched to clear the supporting flanges (shown in the drawings); the cope is not designed here.');
   }
 
   const B = 'Bolt group';
