@@ -6,10 +6,11 @@
 // reactions chart sits top right; the moment, shear, axial and deflected-shape
 // diagrams are together in one panel in the lower part of the page.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Check, Copy, RotateCcw } from 'lucide-react';
 
 import { gridKeyDown } from '../../gridKeyDown';
+import { useToolState, type ToolProps } from '../../useToolState';
 import { FieldGrid, Label, NumCell, SelCell, f, isBad, type Field } from '../../sheetCells';
 import { parseNumber } from '../../units';
 import '../beam-fea/beam-fea.css';
@@ -40,7 +41,6 @@ interface State {
   selected: number;
 }
 
-const STORAGE_KEY = 'toolbox.portal-frame.v1';
 const MEMBER_NAMES = ['1  Left column', '2  Left rafter', '3  Right rafter', '4  Right column'];
 const POINT_DIRS: Direction[] = ['Grav', 'Glob X', 'Loc X', 'Loc Y'];
 const N_POINTS = 8;
@@ -107,9 +107,9 @@ function normalizeMember(m: MemberRow): MemberRow {
   return next;
 }
 
-function loadState(): State {
+function loadState(storageKey: string): State {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(storageKey);
     if (raw) {
       const saved = JSON.parse(raw) as Partial<State>;
       const base = defaultState();
@@ -193,17 +193,9 @@ function buildInput(s: State): PortalInput {
 // The tool
 // ---------------------------------------------------------------------------
 
-export default function PortalFrameTool() {
-  const [state, setState] = useState<State>(loadState);
+export default function PortalFrameTool({ storageKey }: ToolProps) {
+  const [state, setState] = useToolState(storageKey, loadState);
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Storage can be blocked; the tool works without it.
-    }
-  }, [state]);
 
   const set = (patch: Partial<State>) => setState((s) => ({ ...s, ...patch }));
   const setMember = (i: number, patch: Partial<MemberRow>) =>
@@ -238,10 +230,7 @@ export default function PortalFrameTool() {
     return [0, 1, 2, 3].map((m) => Math.hypot(nx[m + 1] - nx[m], ny[m + 1] - ny[m]));
   }, [input]);
 
-  const reset = () => {
-    try { window.localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
-    setState(defaultState());
-  };
+  const reset = () => setState(defaultState());
 
   const copy = async () => {
     if (!result || !res) return;

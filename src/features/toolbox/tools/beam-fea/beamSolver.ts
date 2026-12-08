@@ -13,14 +13,14 @@
 //   Steel    UB / UC / PFC / EA tables, RHS-SHS, CHS or custom A / I / Z; NZS 3404
 //            elastic section modulus, full lateral restraint assumed.
 
-import { BeamError } from './errors';
+import { BeamError } from './errors.ts';
 import {
   findConcrete, findTimber, isStdLvlSize, steelFy, type ConcreteProps, type TimberProps,
-} from './materials';
+} from './materials.ts';
 import {
   buildRC, crackedSection, effectiveI, nominalMoment, type RCSec,
-} from './rcSection';
-import { findSteelSection } from './steelSections';
+} from './rcSection.ts';
+import { findSteelSection } from './steelSections.ts';
 
 // ---------------------------------------------------------------------------
 // Input

@@ -3,19 +3,33 @@
 // route /tools/<id>. Tool pages are loaded on demand.
 
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
-import { ArrowDownToLine, Bolt, Link2, Sigma, Spline, Warehouse, Wind, type LucideIcon } from 'lucide-react';
+import { Activity, ArrowDownToLine, BrickWall, Grid3x3, Landmark, RectangleHorizontal, Sigma, Spline, Warehouse, Wind, type LucideIcon } from 'lucide-react';
+import type { ToolProps } from './useToolState';
+
+export const TOOL_SERIES = [
+  { id: 'loads', title: 'Loads & building design' },
+  { id: 'analysis', title: 'Structural analysis & sections' },
+  { id: 'concrete', title: 'Concrete' },
+  { id: 'steel', title: 'Steel' },
+  { id: 'timber', title: 'Timber' },
+  { id: 'aluminium', title: 'Aluminium' },
+  { id: 'retaining', title: 'Retaining structures' },
+  { id: 'foundations', title: 'Ground & foundations' },
+] as const;
 
 export interface ToolDef {
+  series: (typeof TOOL_SERIES)[number]['id'];
   id: string;
   title: string;
   description: string;
   icon: LucideIcon;
-  component: LazyExoticComponent<ComponentType>;
+  component: LazyExoticComponent<ComponentType<ToolProps>>;
 }
 
 export const TOOLS: ToolDef[] = [
   {
     id: 'section-properties',
+    series: 'analysis',
     title: 'Section properties',
     description: 'Area, centroid, I, Z, S, r, Q for standard, composite and polygon sections',
     icon: Sigma,
@@ -25,6 +39,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     id: 'beam-fea',
+    series: 'analysis',
     title: '1D beam FEA',
     description:
       'Continuous beams with cantilevers: timber, concrete and steel sections, NZ load combinations, V / M / deflection and code checks',
@@ -33,6 +48,7 @@ export const TOOLS: ToolDef[] = [
   },
   {
     id: 'portal-frame',
+    series: 'analysis',
     title: '2D portal frame',
     description:
       'Portal frame with pinned or fixed bases: steel sections, point and trapezoidal member loads, load combinations, reactions, M / V / N and deflected shape',
@@ -40,15 +56,44 @@ export const TOOLS: ToolDef[] = [
     component: lazy(() => import('./tools/portal-frame/PortalFrameTool')),
   },
   {
-    id: 'nzs1170-loads',
-    title: 'NZS 1170 loads',
+    id: 'seismic-distribution',
+    series: 'loads',
+    title: 'Seismic load distribution',
     description:
-      'Gravity, wind, snow and earthquake loads to AS/NZS 1170.0 / .2 / .3 and NZS 1170.5, one tab per load case, with combinations and parts',
-    icon: Wind,
-    component: lazy(() => import('./tools/nzs1170-loads/NzsLoadsTool')),
+      'AS/NZS 1170.4 equivalent static base shear, storey forces, rigid-diaphragm shear distribution to walls, frames, braces and columns with accidental eccentricity, drift, end loads and level plans',
+    icon: Activity,
+    component: lazy(() => import('./tools/seismic-distribution/SeismicDistributionTool')),
+  },
+  {
+    id: 'plywood-shear-wall',
+    series: 'timber',
+    title: 'Plywood shear wall',
+    description:
+      'BRANZ capacity-designed (PDE / CPE) check of a light timber plywood shear wall: overstrength shear flow, chord, plate and connector checks, deformation components D1-D6, fastener slip, drift and ductility, equivalent stick model',
+    icon: BrickWall,
+    component: lazy(() => import('./tools/plywood-shear-wall/PlywoodShearWallTool')),
+  },
+  {
+    id: 'concrete-beam',
+    series: 'concrete',
+    title: 'Concrete beam (NZS 3101)',
+    description:
+      'Reinforced concrete beam to NZS 3101:2006: section diagram with bars, stirrups, cover and spacing, flexure, shear, torsion, deflection, crack width and development length with ULS / SLS load combinations',
+    icon: RectangleHorizontal,
+    component: lazy(() => import('./tools/concrete-beam/ConcreteBeamTool')),
+  },
+  {
+    id: 'concrete-column',
+    series: 'concrete',
+    title: 'Concrete column (NZS 3101)',
+    description:
+      'Reinforced concrete column to NZS 3101:2006: section diagram with corner and face bars, stirrup legs, cover and spacing, uniaxial and biaxial N-M capacity with a 3D N-M interaction diagram, and a check of N*, Mx*, My*',
+    icon: Landmark,
+    component: lazy(() => import('./tools/concrete-column/ConcreteColumnTool')),
   },
   {
     id: 'differential-settlement',
+    series: 'foundations',
     title: 'Differential settlement',
     description:
       'Polygon foundation on layered ground: raft, edge beams, wall strips, pads and bridge piles, settlement contour map, tilt and angular distortion',
@@ -56,20 +101,21 @@ export const TOOLS: ToolDef[] = [
     component: lazy(() => import('./tools/differential-settlement/DifferentialSettlementTool')),
   },
   {
-    id: 'fin-plate-connection',
-    title: 'Fin plate connection',
+    id: 'raft-slab',
+    series: 'foundations',
+    title: 'Raft slab on expansive soil',
     description:
-      'Bolted fin plate shear connection to NZS 3404: bolt shear, bearing and tear-out, block shear, plate checks, detailing limits, longitudinal and cross-section drawings',
-    icon: Bolt,
-    component: lazy(() => import('./tools/bolt-connection/FinPlateTool')),
+      'Waffle raft slab to AS 2870 / NZBC B1/AS1 with NZS 3101 sections: rib strips as T-section beams on compression-only springs under centre and edge heave, hogging / sagging / rib shear / differential deflection checks, bearing checks, plan and rib section, M / V / deflection diagrams and stiffness sensitivity',
+    icon: Grid3x3,
+    component: lazy(() => import('./tools/raft-slab/RaftSlabTool')),
   },
   {
-    id: 'beam-splice-connection',
-    title: 'Beam splice connection',
-    description:
-      'Bolted flange and web plate beam splice to NZS 3404: bolt group, bearing and tear-out, block shear, splice plate checks, detailing limits, longitudinal and cross-section drawings',
-    icon: Link2,
-    component: lazy(() => import('./tools/bolt-connection/BeamSpliceTool')),
+    id: 'nzs1170-loads',
+    series: 'loads',
+    title: 'NZS 1170 loads',
+    description: 'Gravity, wind, snow and earthquake loads, load combinations and component forces',
+    icon: Wind,
+    component: lazy(() => import('./tools/nzs1170-loads/NzsLoadsTool')),
   },
 ];
 

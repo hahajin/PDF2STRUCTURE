@@ -14,7 +14,7 @@ import {
   ROOF_ZONES, SEISMIC, SIDE_WALL_ZONES, SNOW, SNOW_REGIONS, STRUCTURE_TYPES, SUBSOIL_CLASSES,
   TERRAIN_CATEGORIES, WIND_REGIONS, areaReduction, chEsm, leewardCpe, parapetKr, returnPeriods,
   vrRegionA2011, workingLifeCategory, type Psi, type ReturnPeriods, type SubsoilClass,
-} from './nzsTables';
+} from './nzsTables.ts';
 
 // ---------------------------------------------------------------------------
 // Input

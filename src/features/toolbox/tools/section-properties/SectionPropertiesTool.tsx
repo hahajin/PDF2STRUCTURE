@@ -5,10 +5,11 @@
 // Laid out like a spreadsheet: yellow cells are inputs, everything else is
 // calculated. Styles come from src/styles/spreadsheet-ui.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Check, Copy, Plus, Trash2 } from 'lucide-react';
 
 import { gridKeyDown } from '../../gridKeyDown';
+import { useToolState, type ToolProps } from '../../useToolState';
 import {
   LENGTH_UNITS,
   formatNumber,
@@ -55,8 +56,6 @@ interface ToolState {
   verts: VertexRow[];
 }
 
-const STORAGE_KEY = 'toolbox.section-properties.v1';
-
 const defaultValues = (): ToolState['values'] =>
   Object.fromEntries(
     SHAPES.map((shape) => [
@@ -86,11 +85,11 @@ const defaultState = (): ToolState => ({
   ],
 });
 
-function loadState(): ToolState {
+function loadState(storageKey: string): ToolState {
   const base = defaultState();
 
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(storageKey);
     if (!raw) return base;
 
     const saved = JSON.parse(raw) as Partial<ToolState>;
@@ -363,17 +362,9 @@ function Preview({ parts, result }: { parts: Part[]; result: SectionResult }) {
 // The tool
 // ---------------------------------------------------------------------------
 
-export default function SectionPropertiesTool() {
-  const [state, setState] = useState<ToolState>(loadState);
+export default function SectionPropertiesTool({ storageKey }: ToolProps) {
+  const [state, setState] = useToolState(storageKey, loadState);
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Storage can be blocked; the tool works without it.
-    }
-  }, [state]);
 
   const shape = SHAPE_BY_ID.get(state.shape);
   const isComposite = state.shape === 'composite';

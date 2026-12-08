@@ -3,8 +3,8 @@
 // bars at known depths. Depth y is measured from the TOP fibre; "sag" means
 // sagging moment (compression at the top), otherwise hogging.
 
-import { BeamError } from './errors';
-import { findConcrete } from './materials';
+import { BeamError } from './errors.ts';
+import { findConcrete } from './materials.ts';
 
 export interface RCSec {
   shape: 'R' | 'C';

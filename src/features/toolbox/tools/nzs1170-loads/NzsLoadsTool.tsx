@@ -2,18 +2,19 @@
 // combinations. Same sheet-style UI as the other tools. Yellow cells are inputs; a blank input
 // uses the default the workbook links to.
 
-import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
+import { useMemo, useState, type KeyboardEvent } from 'react';
 import { Check, Copy, RotateCcw } from 'lucide-react';
 
 import { gridKeyDown } from '../../gridKeyDown';
 import { f, isBad } from '../../sheetCells';
+import { useToolState, type ToolProps } from '../../useToolState';
 import '../beam-fea/beam-fea.css';
 import './nzs1170-loads.css';
 import CombosTab from './CombosTab';
 import GravityTab from './GravityTab';
 import { computeLoads, isNzsError, type NzsResult } from './nzsCalc';
 import {
-  STORAGE_KEY, TAB_IDS, buildInput, defaultState, loadState, numericStrings, type State, type TabId,
+  TAB_IDS, buildInput, defaultState, loadState, numericStrings, type State, type TabId,
 } from './nzsState';
 import NotesTab from './NotesTab';
 import SeismicTab from './SeismicTab';
@@ -39,17 +40,9 @@ const PANELS: Record<TabId, (p: TabProps) => JSX.Element> = {
   seismic: SeismicTab, combos: CombosTab, notes: NotesTab,
 };
 
-export default function NzsLoadsTool() {
-  const [state, setState] = useState<State>(loadState);
+export default function NzsLoadsTool({ storageKey }: ToolProps) {
+  const [state, setState] = useToolState(storageKey, loadState);
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Storage can be blocked; the tool works without it.
-    }
-  }, [state]);
 
   const set = (patch: Partial<State>) => setState((s) => ({ ...s, ...patch }));
   const setDir: TabProps['setDir'] = (i, patch) =>
@@ -70,10 +63,7 @@ export default function NzsLoadsTool() {
   const result: NzsResult | null = isNzsError(outcome) ? null : outcome;
   const errText = isNzsError(outcome) ? outcome.error : '';
 
-  const reset = () => {
-    try { window.localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
-    setState(defaultState());
-  };
+  const reset = () => setState(defaultState());
 
   const copy = async () => {
     if (!result) return;

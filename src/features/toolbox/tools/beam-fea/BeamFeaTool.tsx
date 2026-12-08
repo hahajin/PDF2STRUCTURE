@@ -6,10 +6,11 @@
 // loads chart sits top right; the shear, moment and deflection diagrams are
 // stacked together in one figure in the lower part of the page.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Check, Copy, RotateCcw } from 'lucide-react';
 
 import { gridKeyDown } from '../../gridKeyDown';
+import { useToolState, type ToolProps } from '../../useToolState';
 import { FieldGrid, Label, NumCell, SelCell, f, isBad, type Field } from '../../sheetCells';
 import { parseNumber } from '../../units';
 import { ForceDiagrams, GeometryChart } from './BeamDiagrams';
@@ -49,8 +50,6 @@ interface State {
   points: PointRow[]; dists: DistRow[]; combos: ComboRow[];
   selected: string;
 }
-
-const STORAGE_KEY = 'toolbox.beam-fea.v1';
 
 const COMBO_DEFAULTS: ComboRow[] = [
   { id: 'ULS-G', state: 'ULS', g: '1.35', q: '0', e: '0', w: '0', s: '0' },
@@ -139,9 +138,9 @@ function normalize(s: State): State {
   return next;
 }
 
-function loadState(): State {
+function loadState(storageKey: string): State {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(storageKey);
     if (raw) {
       const saved = JSON.parse(raw) as Partial<State>;
       const base = defaultState();
@@ -219,17 +218,9 @@ function buildInput(s: State): BeamInput {
 // The tool
 // ---------------------------------------------------------------------------
 
-export default function BeamFeaTool() {
-  const [state, setState] = useState<State>(loadState);
+export default function BeamFeaTool({ storageKey }: ToolProps) {
+  const [state, setState] = useToolState(storageKey, loadState);
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      // Storage can be blocked; the tool works without it.
-    }
-  }, [state]);
 
   const set = (patch: Partial<State>) => setState((s) => normalize({ ...s, ...patch }));
   const setPoint = (i: number, patch: Partial<PointRow>) =>
@@ -314,10 +305,7 @@ export default function BeamFeaTool() {
     </tr>
   );
 
-  const reset = () => {
-    try { window.localStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
-    setState(defaultState());
-  };
+  const reset = () => setState(defaultState());
 
   const copy = async () => {
     if (!result) return;

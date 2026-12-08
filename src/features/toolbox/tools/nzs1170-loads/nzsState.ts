@@ -3,11 +3,11 @@
 // NZS1170_Load_Methodology.xlsm workbook (a 20 x 12 m single-storey concrete panel building,
 // Auckland, IL2, 50 year life).
 
-import { parseNumber } from '../../units';
-import { KL_ZONES, STRUCTURE_TYPES, WIND_DEFAULTS } from './nzsTables';
+import { parseNumber } from '../../units.ts';
+import { KL_ZONES, STRUCTURE_TYPES, WIND_DEFAULTS } from './nzsTables.ts';
 import {
   LINE_DEFS, type ComponentInput, type DirectionInput, type NzsInput, type WeightLineInput, type WindFactors,
-} from './nzsCalc';
+} from './nzsCalc.ts';
 
 export type TabId = 'summary' | 'site' | 'gravity' | 'wind' | 'snow' | 'seismic' | 'combos' | 'notes';
 export const TAB_IDS: TabId[] = ['summary', 'site', 'gravity', 'wind', 'snow', 'seismic', 'combos', 'notes'];
@@ -46,8 +46,6 @@ export interface State {
   // component register
   comps: CompRow[];
 }
-
-export const STORAGE_KEY = 'toolbox.nzs1170-loads.v1';
 
 const dir = (tc: string, md: string, hillH = '0', lu = '500'): DirRow =>
   ({ tc, md, ms: '1', hillH, lu, x: '0', hill: 'Upwind', mlee: '1' });
@@ -97,9 +95,9 @@ export const defaultState = (): State => ({
   ],
 });
 
-export function loadState(): State {
+export function loadState(storageKey: string): State {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(storageKey);
     if (raw) {
       const saved = JSON.parse(raw) as Partial<State>;
       const base = defaultState();

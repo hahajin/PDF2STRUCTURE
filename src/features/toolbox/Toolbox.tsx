@@ -1,49 +1,71 @@
-// Toolbox shown on the project list page. Every entry of the tool registry is a
-// compact tile that opens the tool's own page.
+import { useState } from 'react';
+import { ArrowUpRight, Wrench } from 'lucide-react';
+import { Link } from 'wouter';
 
-import { useLocation } from 'wouter';
-import { Wrench } from 'lucide-react';
-
-import { TOOLS } from './toolRegistry';
+import { Button } from '@/components/ui/button';
+import { TOOLS, TOOL_SERIES } from './toolRegistry';
 
 export function Toolbox() {
-  const [, navigate] = useLocation();
+  const [activeSeries, setActiveSeries] = useState<(typeof TOOL_SERIES)[number]['id']>('loads');
+  const tools = TOOLS.filter((tool) => tool.series === activeSeries);
 
   return (
-    <section className="mb-8">
-      <div className="flex items-center justify-between mb-3">
-        <h2 className="font-medium flex items-center gap-2">
-          <Wrench className="w-4 h-4 text-primary" />
+    <section id="toolbox" aria-labelledby="toolbox-heading" className="rounded-xl border border-border bg-card p-5">
+      <div className="mb-4">
+        <h2 id="toolbox-heading" className="flex items-center gap-2 font-semibold">
+          <Wrench className="h-4 w-4 text-primary" aria-hidden="true" />
           Toolbox
         </h2>
-        <span className="text-xs text-muted-foreground">
-          {TOOLS.length} {TOOLS.length === 1 ? 'tool' : 'tools'}
-        </span>
+        <p className="mt-1 text-sm text-muted-foreground">Browse browser-based engineering tools by series.</p>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
-        {TOOLS.map((tool) => {
-          const Icon = tool.icon;
+      <div role="group" aria-label="Toolbox series" className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2">
+        {TOOL_SERIES.map((series) => (
+          <Button
+            key={series.id}
+            type="button"
+            variant={activeSeries === series.id ? 'default' : 'outline'}
+            size="sm"
+            aria-pressed={activeSeries === series.id}
+            aria-controls="toolbox-tools"
+            className="h-auto min-h-9 justify-start whitespace-normal py-2 text-left"
+            onClick={() => setActiveSeries(series.id)}
+          >
+            {series.title}
+          </Button>
+        ))}
+      </div>
 
-          return (
-            <button
-              key={tool.id}
-              type="button"
-              onClick={() => navigate(`/tools/${tool.id}`)}
-              className="group flex items-center gap-3 rounded-lg border border-border bg-card p-3 text-left transition-all hover:border-primary/40 hover:shadow-sm focus-visible:outline-2 focus-visible:outline-ring"
-            >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary/10">
-                <Icon className="h-4 w-4 text-primary" />
-              </span>
-              <span className="min-w-0">
-                <span className="block truncate text-sm font-medium">{tool.title}</span>
-                <span className="block line-clamp-2 text-xs text-muted-foreground">
-                  {tool.description}
-                </span>
-              </span>
-            </button>
-          );
-        })}
+      <div id="toolbox-tools" className="mt-4 border-t border-border pt-4">
+        {tools.length === 0 ? (
+          <p role="status" className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
+            No tools are available in this series yet.
+          </p>
+        ) : (
+          <ul className="space-y-2">
+            {tools.map((tool) => {
+              const Icon = tool.icon;
+
+              return (
+                <li key={tool.id}>
+                  <Link
+                    href={`/tools/${tool.id}`}
+                    className="flex items-start gap-3 rounded-lg border border-border p-3 transition-colors hover:border-primary/40 hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-primary/10">
+                      <Icon className="h-4 w-4 text-primary" aria-hidden="true" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-medium">{tool.title}</span>
+                      <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">{tool.description}</span>
+                    </span>
+                    <ArrowUpRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
     </section>
   );
