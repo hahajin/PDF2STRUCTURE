@@ -3,7 +3,7 @@
 // route /tools/<id>. Tool pages are loaded on demand.
 
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
-import { Link2, Bolt, Activity, ArrowDownToLine, BrickWall, Grid3x3, Landmark, RectangleHorizontal, Sigma, Spline, Warehouse, Wind, Wrench, type LucideIcon } from 'lucide-react';
+import { Link2, Bolt, Activity, ArrowDownToLine, BrickWall, Grid3x3, Landmark, RectangleHorizontal, Sigma, Spline, Warehouse, Wind, Wrench, Ruler as RulerIcon, type LucideIcon } from 'lucide-react';
 import type { ToolProps } from './useToolState';
 
 export const TOOL_SERIES = [
@@ -81,6 +81,15 @@ export const TOOLS: ToolDef[] = [
       'Single-shear timber-to-timber screwed lap splice to the NZS AS 1720.1:2022 format: Johansen yield-model capacity per screw (six modes), group capacity N_d with effective screw number, spacing / end / edge / penetration checks, net-section tension of both members, plan, elevation and section drawings, editable lookup tables',
     icon: Wrench,
     component: lazy(() => import('./tools/timber-screw-connection/TimberScrewConnectionTool')),
+  },
+  {
+    id: 'timber-beam',
+    series: 'timber',
+    title: 'Timber beam (NZS AS 1720.1)',
+    description:
+      'Simple, continuous and cantilever timber beams to NZS AS 1720.1:2022: bending with effective span, slenderness and lateral stability, shear, bearing, notched sections and deflection, with elevation, section and shear / moment / deflection diagrams',
+    icon: RulerIcon,
+    component: lazy(() => import('./tools/timber-beam/TimberBeamTool')),
   },
   {
     id: 'concrete-beam',
