@@ -3,7 +3,7 @@
 // route /tools/<id>. Tool pages are loaded on demand.
 
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
-import { Link2, Bolt, Activity, ArrowDownToLine, BrickWall, Grid3x3, Landmark, RectangleHorizontal, Sigma, Spline, Warehouse, Wind, Wrench, Ruler as RulerIcon, type LucideIcon } from 'lucide-react';
+import { Link2, Bolt, Activity, ArrowDownToLine, BrickWall, Grid3x3, Landmark, RectangleHorizontal, Sigma, Columns3, Spline, Warehouse, Wind, Wrench, Ruler as RulerIcon, type LucideIcon } from 'lucide-react';
 import type { ToolProps } from './useToolState';
 
 export const TOOL_SERIES = [
@@ -134,6 +134,15 @@ export const TOOLS: ToolDef[] = [
     description: 'Gravity, wind, snow and earthquake loads, load combinations and component forces',
     icon: Wind,
     component: lazy(() => import('./tools/nzs1170-loads/NzsLoadsTool')),
+  },
+  {
+    id: 'steel-column',
+    series: 'steel',
+    title: 'Steel column (NZS 3404)',
+    description:
+      'Steel column to NZS 3404:1997: UB, UC, SHS, RHS, CHS, PFC and angles, tension or compression, bending and shear about both axes, buckling and combined actions, with section, moment and N-M interaction diagrams',
+    icon: Columns3,
+    component: lazy(() => import('./tools/steel-column/SteelColumnTool')),
   },
   {
     id: 'fin-plate-connection',
