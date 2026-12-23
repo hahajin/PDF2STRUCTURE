@@ -1,10 +1,10 @@
 // Wind tab (W): site wind speed by direction, overall pressures for both wind cases
-// (AS/NZS 1170.2:2011 Cl 2 and 5), storey forces level by level, then cladding, interior wall and roof local pressures.
+// (AS/NZS 1170.2 Cl 2 and 5, New Zealand regions), storey forces level by level, then cladding, interior wall and roof local pressures.
 
 import { FieldGrid, NumCell, SelCell, f } from '../../sheetCells';
 import { WindSectionChart } from './LoadDiagrams';
 import type { WindCase } from './nzsCalc';
-import { MD_DEFAULTS, TERRAIN_CATEGORIES, WIND_REGIONS } from './nzsTables';
+import { TERRAIN_CATEGORIES, WIND_EDITIONS, WIND_STANDARDS, type WindStandard } from './nzsTables';
 import { DataTable, Panel, calcField, numField, type TabProps } from './ui';
 
 const FACTORS: [keyof TabProps['state']['factors'], string, string][] = [
@@ -87,15 +87,21 @@ export default function WindTab({ state, set, setDir, setLevel, setFactor, input
     numField(state, set, k, label, title, ph);
   const w = result?.wind;
   const crit = result?.criteria;
+  const edition = WIND_EDITIONS[state.windStd];
+  const setStandard = (v: string) => {
+    set({ windStd: v as WindStandard, region: WIND_EDITIONS[v as WindStandard].defaultRegion });
+    state.dirs.forEach((_, i) => setDir(i, { md: '' }));
+  };
 
   return (
     <>
       <div className="nl-top">
         <div className="sx-stack">
-          <Panel title="1  Wind criteria" note="Regions as in AS/NZS 1170.2:2011: A6 and A7 cover most of New Zealand (A7 is a lee zone), W is the Wellington area. Confirm the region and Mlee from Figure 3.1.">
+          <Panel title="1  Wind criteria" note={edition.note}>
             <FieldGrid
               fields={[
-                { label: 'Wind region', cell: <SelCell value={state.region} options={WIND_REGIONS.map((r) => r.id)} onChange={(v) => set({ region: v })} /> },
+                { label: 'AS/NZS 1170.2 edition', cell: <SelCell value={state.windStd} options={WIND_STANDARDS} onChange={setStandard} /> },
+                { label: 'NZ wind region', cell: <SelCell value={state.region} options={edition.regions.map((r) => r.id)} onChange={(v) => set({ region: v })} /> },
                 calcField('ULS APoE', crit?.windUlsText ?? '-'),
                 calcField('SLS1 APoE', crit?.windSlsText ?? '-'),
                 calcField('VR ULS (m/s)', f(w?.vrUls)),
@@ -126,7 +132,7 @@ export default function WindTab({ state, set, setDir, setLevel, setFactor, input
       <Panel
         className="bf-full"
         title="3  Site wind speed by direction at roof height (Vsit,beta = VR . Md . Mz,cat . Ms . Mt)"
-        note="Blank Md uses Table 3.2 for the region. Ms is entered for each direction. Hill inputs: H height, Lu half-height length, x distance from the crest. Mt = Mh . Mlee . altitude factor (above 500 m)."
+        note="Blank Md uses the New Zealand table for the region. Ms is entered for each direction. Hill inputs: H height, Lu half-height length, x distance from the crest. Above 500 m Mt = Mh . Mlee . (1 + 0.00015E)."
       >
         <div className="sx-scroll">
           <table className="sx-table bf-table nl-table-sel">
@@ -146,7 +152,7 @@ export default function WindTab({ state, set, setDir, setLevel, setFactor, input
                   <tr key={i}>
                     <td className="bf-label">{r?.name ?? i + 1}</td>
                     <SelCell value={d.tc} options={[...TERRAIN_CATEGORIES]} onChange={(v) => setDir(i, { tc: v })} />
-                    <NumCell value={d.md} placeholder={f(MD_DEFAULTS[state.region]?.[i])} onChange={(v) => setDir(i, { md: v })} />
+                    <NumCell value={d.md} placeholder={f(edition.md[state.region]?.[i])} onChange={(v) => setDir(i, { md: v })} />
                     <NumCell value={d.ms} onChange={(v) => setDir(i, { ms: v })} />
                     <NumCell value={d.hillH} onChange={(v) => setDir(i, { hillH: v })} />
                     <NumCell value={d.lu} onChange={(v) => setDir(i, { lu: v })} />

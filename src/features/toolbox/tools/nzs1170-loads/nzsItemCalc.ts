@@ -1,5 +1,5 @@
 // Self-weight, wind, snow and earthquake actions on one appendage (values per single item, ULS unless
-// noted). Wind: AS/NZS 1170.2:2011. Earthquake: NZS 1170.5 Section 8. Combinations: AS/NZS 1170.0.
+// noted). Wind: AS/NZS 1170.2 (edition chosen on the Wind tab). Earthquake: NZS 1170.5 Section 8. Combinations: AS/NZS 1170.0.
 
 import { CPE_WINDWARD, CPH_TABLE, SEISMIC, SIDE_WALL_ZONES, areaReduction } from './nzsTables.ts';
 import { itemDef, type ItemDef } from './nzsItems.ts';

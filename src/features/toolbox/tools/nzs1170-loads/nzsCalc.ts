@@ -1,17 +1,17 @@
 // NZS 1170 load calculations for a multi-storey building on a polygon plan with a flat or
 // low-pitched roof (pitch < 10 deg), following the editions cited by the Building Code
-// Verification Method B1/VM1: AS/NZS 1170.0, 1170.1, 1170.2:2011, 1170.3 and NZS 1170.5:2004.
+// Verification Method B1/VM1: AS/NZS 1170.0, 1170.1, 1170.2 (2021 NZ or 2011), 1170.3 and NZS 1170.5:2004.
 // Based on NZS1170_Load_Methodology.xlsm, extended with per-level gravity, wind and earthquake.
 // Levels are listed bottom to top; the last level is the roof. The ground floor is taken as
 // slab-on-grade and is not a level. Pure functions: numbers in, numbers out.
 
 import {
   CH0, COMPASS, CPE_WINDWARD, CPH_TABLE, KL_ROOF_CORNER, KL_ROOF_EDGE, KL_WALL_EDGE_HIGH,
-  KL_WALL_EDGE_LOW, KL_WALL_SMALL, MZCAT_HEIGHTS, MZCAT_TABLE, PSI_TABLE, RETURN_PERIOD_FACTOR,
-  IMPOSED_Q, MD_DEFAULTS, ROOF_Q, ROOF_ZONES, SEISMIC, SIDE_WALL_ZONES, SNOW, SNOW_REGIONS, STRUCTURE_TYPES, SUBSOIL_CLASSES,
-  TERRAIN_CATEGORIES, WIND_REGIONS, areaReduction, chEsm, leewardCpe, parapetKr, returnPeriods,
+  KL_WALL_EDGE_LOW, KL_WALL_SMALL, MZCAT_HEIGHTS, PSI_TABLE, RETURN_PERIOD_FACTOR,
+  IMPOSED_Q, ROOF_Q, ROOF_ZONES, SEISMIC, SIDE_WALL_ZONES, SNOW, SNOW_REGIONS, STRUCTURE_TYPES, SUBSOIL_CLASSES,
+  TERRAIN_CATEGORIES, WIND_EDITIONS, areaReduction, chEsm, leewardCpe, parapetKr, returnPeriods,
   workingLifeCategory, type Psi, type ReturnPeriods, type SubsoilClass,
-} from './nzsTables.ts';
+type WindStandard, type WindRegion, } from './nzsTables.ts';
 import { computeItem, type ItemContext, type ItemInput, type ItemResult } from './nzsItemCalc.ts';
 import { planProps, type PlanProps, type Point } from './nzsGeometry.ts';
 
@@ -47,7 +47,7 @@ export interface NzsInput {
   altitude: number; vertices: Point[]; levels: LevelInput[]; minLateral: number; pitch: number; hn: number | null;
   il: number; life: number; roofUse: string;
   rhoC: number;
-  region: string; dirs: DirectionInput[]; factors: WindFactors;
+  windStd: WindStandard; region: string; dirs: DirectionInput[]; factors: WindFactors;
   wallArea: number; sealed: boolean; cpiPlusOv: number | null; cpiMinusOv: number | null; parapet: number;
   snowRegion: string; ce: number; sgUlsOv: number | null; sgSlsOv: number | null; muOv: number | null;
   subsoil: SubsoilClass; Z: number; dist: number; mu: number; structure: string;
@@ -207,10 +207,9 @@ const apoe = (r: number | null) => (r === null ? 'n/a' : `1/${r}`);
 /** Wall self-weight in kPa from panel thickness (mm) and concrete density (kN/m3). */
 export const panelWeight = (tMm: number, rhoC: number) => (tMm / 1000) * rhoC;
 
-function vrFor(region: (typeof WIND_REGIONS)[number], r: number | null): number | null {
+function vrFor(region: WindRegion, r: number | null): number | null {
   if (r === null) return null;
-  if (r === 500) return region.v500;
-  if (r === 25) return region.v25;
+  if (region.table[r] !== undefined) return region.table[r];
   return region.a - region.b * r ** -region.k;
 }
 
@@ -276,7 +275,8 @@ export function computeLoads(inp: NzsInput): NzsResult | NzsError {
   const rp = returnPeriods(lifeCat, inp.il);
   if (!rp) return { error: 'AS/NZS 1170.0 Table 3.3: importance level 4 with a 100 year life needs a special study.' };
 
-  const region = WIND_REGIONS.find((r) => r.id === inp.region);
+  const edition = WIND_EDITIONS[inp.windStd];
+  const region = edition.regions.find((r) => r.id === inp.region);
   if (!region) return { error: 'Select a wind region.' };
   if (RETURN_PERIOD_FACTOR[rp.eq] === undefined) return { error: 'No NZS 1170.5 return period factor for this importance level.' };
   if (!SUBSOIL_CLASSES.includes(inp.subsoil)) return { error: 'Select a subsoil class.' };
@@ -310,9 +310,9 @@ export function computeLoads(inp: NzsInput): NzsResult | NzsError {
     MZCAT_HEIGHTS.forEach((hh, k) => { if (hh <= zz) i = k; });
     const j = Math.min(i + 1, MZCAT_HEIGHTS.length - 1);
     const t = j === i ? 0 : (zz - MZCAT_HEIGHTS[i]) / (MZCAT_HEIGHTS[j] - MZCAT_HEIGHTS[i]);
-    return MZCAT_TABLE[i][col] + t * (MZCAT_TABLE[j][col] - MZCAT_TABLE[i][col]);
+    return edition.mzcat[i][col] + t * (edition.mzcat[j][col] - edition.mzcat[i][col]);
   };
-  const mdDefault = MD_DEFAULTS[region.id];
+  const mdDefault = edition.md[region.id];
   const dirAt = (d: DirectionInput, i: number, height: number): DirectionResult => {
     const mz = mzAt(height, d.tc);
     const md = d.md ?? mdDefault[i];
@@ -325,7 +325,10 @@ export function computeLoads(inp: NzsInput): NzsResult | NzsError {
         ? 1 + (d.hillH / (3.5 * (height + l1))) * Math.max(0, 1 - Math.abs(d.x) / l2)
         : 1 + 0.71 * Math.max(0, 1 - Math.abs(d.x) / l2);
     }
-    const mt = mh * d.mlee * (inp.altitude > 500 ? 1 + 0.00015 * inp.altitude : 1);
+    // 2021 Cl 4.4.1: the product with the altitude factor applies to NZ sites above 500 m; below that the
+    // larger of Mh and Mlee is used.
+    const mt = inp.altitude > 500 ? mh * d.mlee * (1 + 0.00015 * inp.altitude)
+      : inp.windStd === '2021' ? Math.max(mh, d.mlee) : mh * d.mlee;
     const k = mz * d.ms * mt;
     return {
       name: COMPASS[i], md, mzcat: mz, f, l1, mh, mt,
@@ -613,7 +616,9 @@ export function computeLoads(inp: NzsInput): NzsResult | NzsError {
     { text: 'Z.Ru <= 0.7', ok: inp.Z * seismic.ru <= SEISMIC.maxZR, result: inp.Z * seismic.ru <= SEISMIC.maxZR ? 'OK' : 'CAPPED', comment: 'Cap applied automatically' },
     { text: 'Snow region applicability', ok: snow.region === 'None' || snow.applicability.startsWith('Yes'), result: snow.applicability, comment: 'See Snow tab' },
     { text: 'Snow kp tabulated for the selected APoE', ok: snowKpOk, result: snowKpOk ? 'OK' : 'NOT TABULATED', comment: 'Only 1/150 (ULS) and 1/25 (SLS1) are tabulated; otherwise enter sg by hand' },
-    { text: 'Wind edition cited by B1/VM1 2nd ed.', ok: true, result: 'OK', comment: 'AS/NZS 1170.2:2011 with Amendments 1-5, regions A6, A7 and W' },
+    inp.windStd === '2011'
+      ? { text: 'Wind edition cited by B1/VM1 2nd ed.', ok: true, result: 'OK', comment: 'AS/NZS 1170.2:2011 with Amendments 1-5, regions A6, A7 and W' }
+      : { text: 'Wind edition cited by B1/VM1 2nd ed.', ok: false, result: 'ALTERNATIVE', comment: 'AS/NZS 1170.2:2021 (NZ1-NZ4) is used; B1/VM1 cites 2011, so agree this with the consent authority' },
   ];
 
   // ---- Appendages ----------------------------------------------------------------

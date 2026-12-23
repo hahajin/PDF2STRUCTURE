@@ -42,33 +42,31 @@ export const workingLifeCategory = (years: number): WorkingLife =>
 export const returnPeriods = (life: WorkingLife, il: number): ReturnPeriods | null =>
   TABLE_3_3[life][il as Il] ?? null;
 
-// ---- R2  AS/NZS 1170.2:2011 Table 3.1 regional wind speeds, New Zealand (cited by B1/VM1) ------
+// ---- R2 / R3  Wind: New Zealand regions, direction and terrain/height multipliers ----
+// Two editions of AS/NZS 1170.2 are offered. 2021 has its own New Zealand regions NZ1-NZ4 and NZ tables
+// (3.1(B), 3.2(B)); 2011 (regions A6, A7, W) is the edition cited by B1/VM1 2nd edition.
+// The climate change multiplier Mc of the 2021 edition is 1.0 in New Zealand, so it is not an input.
+
+export type WindStandard = '2021' | '2011';
+export const WIND_STANDARDS: WindStandard[] = ['2021', '2011'];
 
 export interface WindRegion {
   id: string; v25: number; v500: number;
-  /** VR = a - b * R^-k for other recurrence intervals. */
+  /** VR = a - b * R^-k for recurrence intervals that are not tabulated. */
   a: number; b: number; k: number;
+  /** Tabulated VR by recurrence interval R. */
+  table: Record<number, number>;
 }
 
-export const WIND_REGIONS: WindRegion[] = [
-  { id: 'A6', v25: 37, v500: 45, a: 67, b: 41, k: 0.1 },
-  { id: 'A7', v25: 37, v500: 45, a: 67, b: 41, k: 0.1 },
-  { id: 'W', v25: 43, v500: 51, a: 104, b: 70, k: 0.045 },
-];
+const nzRegion = (id: string, a: number, b: number, speeds: number[]): WindRegion => ({
+  id, a, b, k: 0.1, v25: speeds[0], v500: speeds[4],
+  table: Object.fromEntries([25, 50, 100, 250, 500, 1000, 2500].map((r, i) => [r, speeds[i]])),
+});
 
-/** Table 3.2 direction multipliers Md, order N, NE, E, SE, S, SW, W, NW. */
-export const MD_DEFAULTS: Record<string, number[]> = {
-  A6: [0.85, 0.95, 1, 0.95, 0.85, 0.95, 1, 0.95],
-  A7: [0.9, 0.9, 0.8, 0.9, 0.9, 0.9, 1, 1],
-  W: [1, 0.95, 0.8, 0.9, 1, 1, 0.9, 0.95],
-};
+const oldRegion = (id: string, v25: number, v500: number, a: number, b: number, k: number): WindRegion =>
+  ({ id, v25, v500, a, b, k, table: { 25: v25, 500: v500 } });
 
-// ---- R3  Terrain / height multiplier Mz,cat (AS/NZS 1170.2:2011 Table 4.1(A)) ----
-
-export const TERRAIN_CATEGORIES = ['1', '2', '2.5', '3', '4'] as const;
-export const MZCAT_HEIGHTS = [3, 5, 10, 15, 20, 30, 40, 50, 75, 100, 150, 200];
-// Rows follow MZCAT_HEIGHTS; columns follow TERRAIN_CATEGORIES (2.5 is the mean of 2 and 3).
-export const MZCAT_TABLE: number[][] = [
+const TC_2011: number[][] = [
   [0.99, 0.91, 0.87, 0.83, 0.75],
   [1.05, 0.91, 0.87, 0.83, 0.75],
   [1.12, 1.0, 0.915, 0.83, 0.75],
@@ -82,6 +80,69 @@ export const MZCAT_TABLE: number[][] = [
   [1.31, 1.27, 1.24, 1.21, 1.11],
   [1.32, 1.29, 1.265, 1.24, 1.16],
 ];
+
+const TC_2021: number[][] = [
+  [0.97, 0.91, 0.87, 0.83, 0.75],
+  [1.01, 0.91, 0.87, 0.83, 0.75],
+  [1.08, 1.0, 0.92, 0.83, 0.75],
+  [1.12, 1.05, 0.97, 0.89, 0.75],
+  [1.14, 1.08, 1.01, 0.94, 0.75],
+  [1.18, 1.12, 1.06, 1.0, 0.8],
+  [1.21, 1.16, 1.1, 1.04, 0.85],
+  [1.23, 1.18, 1.13, 1.07, 0.9],
+  [1.27, 1.22, 1.17, 1.12, 0.98],
+  [1.31, 1.24, 1.2, 1.16, 1.03],
+  [1.36, 1.27, 1.24, 1.21, 1.11],
+  [1.39, 1.29, 1.27, 1.24, 1.16],
+];
+
+export const TERRAIN_CATEGORIES = ['1', '2', '2.5', '3', '4'] as const;
+export const MZCAT_HEIGHTS = [3, 5, 10, 15, 20, 30, 40, 50, 75, 100, 150, 200];
+
+export interface WindEdition {
+  regions: WindRegion[];
+  /** Direction multipliers Md, order N, NE, E, SE, S, SW, W, NW. */
+  md: Record<string, number[]>;
+  /** Mz,cat: rows follow MZCAT_HEIGHTS, columns follow TERRAIN_CATEGORIES. */
+  mzcat: number[][];
+  defaultRegion: string;
+  note: string;
+}
+
+export const WIND_EDITIONS: Record<WindStandard, WindEdition> = {
+  '2021': {
+    regions: [
+      nzRegion('NZ1', 61, 30, [39, 41, 42, 44, 45, 46, 47]),
+      nzRegion('NZ2', 61, 30, [39, 41, 42, 44, 45, 46, 47]),
+      nzRegion('NZ3', 71, 34, [46, 48, 50, 51, 53, 54, 55]),
+      nzRegion('NZ4', 63, 25, [45, 46, 47, 49, 50, 50, 52]),
+    ],
+    md: {
+      NZ1: [0.9, 0.95, 0.95, 0.95, 0.9, 1, 1, 0.95],
+      NZ2: [0.95, 0.9, 0.8, 0.9, 0.95, 1, 1, 1],
+      NZ3: [1, 0.75, 0.75, 0.85, 0.95, 0.95, 0.9, 1],
+      NZ4: [0.95, 0.75, 0.75, 0.75, 0.85, 0.95, 1, 1],
+    },
+    mzcat: TC_2021,
+    defaultRegion: 'NZ2',
+    note: 'AS/NZS 1170.2:2021, New Zealand regions NZ1-NZ4 (Figure 3.1(B)). B1/VM1 2nd ed. cites the 2011 edition, so agree the use of 2021 with the consent authority (alternative solution). Confirm the region and Mlee (lee zones) from the NZ maps.',
+  },
+  '2011': {
+    regions: [
+      oldRegion('A6', 37, 45, 67, 41, 0.1),
+      oldRegion('A7', 37, 45, 67, 41, 0.1),
+      oldRegion('W', 43, 51, 104, 70, 0.045),
+    ],
+    md: {
+      A6: [0.85, 0.95, 1, 0.95, 0.85, 0.95, 1, 0.95],
+      A7: [0.9, 0.9, 0.8, 0.9, 0.9, 0.9, 1, 1],
+      W: [1, 0.95, 0.8, 0.9, 1, 1, 0.9, 0.95],
+    },
+    mzcat: TC_2011,
+    defaultRegion: 'A6',
+    note: 'AS/NZS 1170.2:2011, the edition cited by B1/VM1 2nd ed. A6, A7 and W are its New Zealand regions (A6 and A7 cover most of the country, A7 is a lee zone, W is the Wellington area).',
+  },
+};
 
 // ---- R4  Area reduction factor Ka ----
 

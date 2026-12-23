@@ -5,7 +5,7 @@
 import { parseNumber } from '../../units.ts';
 import { itemDef } from './nzsItems.ts';
 import type { ItemInput } from './nzsItemCalc.ts';
-import { STRUCTURE_TYPES, WIND_DEFAULTS } from './nzsTables.ts';
+import { STRUCTURE_TYPES, WIND_DEFAULTS, WIND_EDITIONS, WIND_STANDARDS, type WindStandard } from './nzsTables.ts';
 import {
   type DirectionInput, type LevelInput, type NzsInput, type WindFactors,
 } from './nzsCalc.ts';
@@ -49,7 +49,7 @@ export interface State {
   // gravity
   rhoC: string;
   // wind
-  region: string; dirs: DirRow[]; factors: FactorTexts;
+  windStd: WindStandard; region: string; dirs: DirRow[]; factors: FactorTexts;
   wallArea: string; sealed: 'Sealed' | 'Not sealed'; cpiPlusOv: string; cpiMinusOv: string; parapet: string;
   // snow
   snowRegion: string; ce: string; sgUlsOv: string; sgSlsOv: string; muOv: string;
@@ -85,7 +85,7 @@ export const defaultState = (): State => ({
   levels: [floorLevel('Level 1', '3.6'), floorLevel('Level 2'), roofLevel()],
   minLateral: '2.5',
   rhoC: '24',
-  region: 'A6',
+  windStd: '2021', region: 'NZ2',
   dirs: [
     dir('3'), dir('3'), dir('3'), dir('3'), dir('3'), dir('3'), dir('3'), dir('3'),
   ],
@@ -111,9 +111,12 @@ export function loadState(storageKey: string): State {
       if (!Array.isArray(merged.dirs) || merged.dirs.length !== base.dirs.length) merged.dirs = base.dirs;
       if (!Array.isArray(merged.vertices)) merged.vertices = base.vertices;
       if (!Array.isArray(merged.levels) || !merged.levels.length) merged.levels = base.levels;
-      // States saved by the earlier single-storey version used the 2021 regions and typed-in Md.
-      if (!['A6', 'A7', 'W'].includes(merged.region)) {
-        merged.region = base.region;
+      // States saved before the edition could be chosen go to the 2021 NZ regions. An NZ region already
+      // chosen is kept; any other region is replaced, and the Md typed for it is dropped.
+      if (!WIND_STANDARDS.includes(merged.windStd)) merged.windStd = base.windStd;
+      const edition = WIND_EDITIONS[merged.windStd];
+      if (!edition.regions.some((r) => r.id === merged.region)) {
+        merged.region = edition.defaultRegion;
         merged.dirs = merged.dirs.map((d) => ({ ...d, md: '' }));
       }
       if (!Array.isArray(merged.items)) merged.items = base.items;
@@ -188,7 +191,7 @@ export function buildInput(s: State): NzsInput {
     altitude: val(s.altitude), vertices, levels, minLateral: val(s.minLateral), pitch: val(s.pitch), hn: opt(s.hn),
     il: val(s.il), life: val(s.life), roofUse: s.roofUse,
     rhoC: val(s.rhoC),
-    region: s.region, dirs, factors,
+    windStd: s.windStd, region: s.region, dirs, factors,
     wallArea: val(s.wallArea), sealed: s.sealed === 'Sealed', cpiPlusOv: opt(s.cpiPlusOv), cpiMinusOv: opt(s.cpiMinusOv),
     parapet: val(s.parapet),
     snowRegion: s.snowRegion, ce: val(s.ce), sgUlsOv: opt(s.sgUlsOv), sgSlsOv: opt(s.sgSlsOv), muOv: opt(s.muOv),

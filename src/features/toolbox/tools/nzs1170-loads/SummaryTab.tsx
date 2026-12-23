@@ -39,7 +39,7 @@ export default function SummaryTab({ result, state }: TabProps) {
       </div>
 
       <div className="bf-two">
-        <Panel title="3  Wind (AS/NZS 1170.2)">
+        <Panel title={`3  Wind (AS/NZS 1170.2, region ${w.region})`}>
           <DataTable
             head={['Quantity', 'ULS', 'SLS', 'Unit']}
             rows={[

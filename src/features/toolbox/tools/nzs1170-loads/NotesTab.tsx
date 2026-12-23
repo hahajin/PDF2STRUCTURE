@@ -9,9 +9,9 @@ export default function NotesTab() {
       <Panel className="bf-full" title="1  Basis (Building Code B1/VM1, 2nd edition)">
         <p className="nl-text">
           AS/NZS 1170.0:2002 (APoE, combinations, minimum lateral resistance), AS/NZS 1170.1:2002 (imposed actions),
-          AS/NZS 1170.2:2011 (wind), AS/NZS 1170.3:2003 (snow) and NZS 1170.5:2004 (equivalent static earthquake,
-          parts and components), as cited by B1/VM1. Tables started from the NZS1170 Load Methodology workbook; the
-          wind tables were updated to the 2011 edition and the building was extended to multiple levels.
+          AS/NZS 1170.2 (wind), AS/NZS 1170.3:2003 (snow) and NZS 1170.5:2004 (equivalent static earthquake,
+          parts and components). B1/VM1 cites these editions except for wind, where it cites AS/NZS 1170.2:2011. Tables started from the NZS1170 Load Methodology workbook; the
+          wind content uses the New Zealand regions and tables (2021 NZ1-NZ4 by default, 2011 A6/A7/W selectable on the Wind tab), and the building was extended to multiple levels.
         </p>
         <p className="nl-text">{STATUS_NOTE}</p>
       </Panel>
