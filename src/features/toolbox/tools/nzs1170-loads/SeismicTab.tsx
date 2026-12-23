@@ -1,12 +1,12 @@
 // Earthquake tab (E): NZS 1170.5 equivalent static method, seismic weight and storey forces by level,
-// base shear, and seismic parts and components.
+// base shear. Seismic parts are on the Components tab.
 
-import { FieldGrid, NumCell, SelCell, f } from '../../sheetCells';
+import { FieldGrid, SelCell, f } from '../../sheetCells';
 import { SpectrumChart } from './LoadDiagrams';
 import { STRUCTURE_TYPES, SUBSOIL_CLASSES, Z_PRESETS } from './nzsTables';
 import { DataTable, Panel, calcField, numField, type TabProps } from './ui';
 
-export default function SeismicTab({ state, set, setComp, result }: TabProps) {
+export default function SeismicTab({ state, set, result }: TabProps) {
   const nf = (k: Parameters<typeof numField>[2], label: string, title?: string, ph?: string) =>
     numField(state, set, k, label, title, ph);
   const q = result?.seismic;
@@ -128,45 +128,6 @@ export default function SeismicTab({ state, set, setComp, result }: TabProps) {
             </Panel>
           </div>
 
-          <Panel
-            className="bf-full"
-            title="7  Seismic parts and components (NZS 1170.5 Section 8)"
-            note={`C(0) = Ch(0).Z.Ru = ${f(q.c0)}. CHi from the height of attachment, Ci(Tp) from the part period, Cph from the part ductility. Cp.Cph.Rp is capped at 3.6.`}
-          >
-            <div className="sx-scroll">
-              <table className="sx-table bf-table nl-table-sel">
-                <thead>
-                  <tr>
-                    <th>Part</th><th>Check</th><th className="sx-num">hi (m)</th><th className="sx-num">Tp (s)</th>
-                    <th className="sx-num">mu_p</th><th className="sx-num">Rp</th>
-                    <th className="sx-num">Wp (kN)</th><th className="sx-num">CHi</th><th className="sx-num">Ci(Tp)</th>
-                    <th className="sx-num">Cph</th><th className="sx-num">Cp(Tp)</th><th className="sx-num">Cp.Cph.Rp</th>
-                    <th className="sx-num">Fph (kN)</th><th className="sx-num">Pressure (kPa)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {q.parts.map((p, i) => (
-                    <tr key={i}>
-                      <td className="bf-label">{p.name}</td>
-                      <SelCell value={state.comps[i].seismic} options={['Y', 'N']} onChange={(v) => setComp(i, { seismic: v as 'Y' | 'N' })} />
-                      <NumCell value={state.comps[i].hi} placeholder={f(p.hi)} onChange={(v) => setComp(i, { hi: v })} />
-                      <NumCell value={state.comps[i].tp} onChange={(v) => setComp(i, { tp: v })} />
-                      <NumCell value={state.comps[i].mup} onChange={(v) => setComp(i, { mup: v })} />
-                      <NumCell value={state.comps[i].rp} onChange={(v) => setComp(i, { rp: v })} />
-                      <td className="bf-calc">{f(p.wp)}</td>
-                      <td className="bf-calc">{f(p.chi)}</td>
-                      <td className="bf-calc">{f(p.ci)}</td>
-                      <td className="bf-calc">{f(p.cph)}</td>
-                      <td className="bf-calc">{f(p.cp)}</td>
-                      <td className="bf-calc">{f(p.cpCphRp)}</td>
-                      <td className="bf-calc">{f(p.fph)}</td>
-                      <td className="bf-calc">{f(p.pressure)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Panel>
         </>
       )}
     </>

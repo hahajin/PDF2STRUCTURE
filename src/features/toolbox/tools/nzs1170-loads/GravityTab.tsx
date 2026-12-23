@@ -1,12 +1,11 @@
 // Gravity tab: dead (G) and imposed (Q) actions level by level (slab, roof, walls, finishes and
-// other items), their totals down to the foundation, and the register of building components
-// shared by the wind, snow and seismic-parts checks.
+// other items) and their totals down to the foundation.
 
 import { FieldGrid, NumCell, SelCell, f } from '../../sheetCells';
 import { OCCUPANCY_OPTIONS } from './nzsTables';
-import { Panel, TextCell, calcField, numField, DataTable, type TabProps } from './ui';
+import { Panel, calcField, numField, DataTable, type TabProps } from './ui';
 
-export default function GravityTab({ state, set, setComp, setLevel, result }: TabProps) {
+export default function GravityTab({ state, set, setLevel, result }: TabProps) {
   const nf = (k: Parameters<typeof numField>[2], label: string, title?: string, ph?: string) =>
     numField(state, set, k, label, title, ph);
   const g = result?.gravity;
@@ -74,18 +73,7 @@ export default function GravityTab({ state, set, setComp, setLevel, result }: Ta
       </Panel>
 
       <div className="nl-top">
-        <Panel title="3  Cladding panel" note="Self-weight w = t x density, used by rows 1-2 of the component register.">
-          <FieldGrid
-            fields={[
-              nf('tPanel', 'Panel thickness (mm)'),
-              nf('hPanel', 'Panel height (m)'),
-              nf('lPanel', 'Panel length (m)'),
-              calcField('Wall weight w (kPa)', f(g?.wallWeight)),
-              calcField('Panel area (m2)', f(g?.panelArea)),
-            ]}
-          />
-        </Panel>
-        <Panel title="Roof loads" aside="unfactored">
+        <Panel title="3  Roof loads" aside="unfactored">
           <DataTable
             head={['Action', 'kPa', 'kN']}
             rows={[
@@ -96,43 +84,6 @@ export default function GravityTab({ state, set, setComp, setLevel, result }: Ta
           />
         </Panel>
       </div>
-
-      <Panel
-        className="bf-full"
-        title="4  Building components register"
-        note="Blank area or weight uses the default shown in grey (wall panel area and wall weight on rows 1-2). Spacing gives line loads for members such as girts and purlins. Wind, snow and earthquake tabs add their own inputs for these rows."
-      >
-        <div className="sx-scroll">
-          <table className="sx-table bf-table nl-wide-name nl-table-sel">
-            <thead>
-              <tr>
-                <th className="sx-rownum">No.</th><th>Component</th><th>Surface</th>
-                <th className="sx-num">Trib. area A (m2)</th><th className="sx-num">Weight w (kPa)</th>
-                <th className="sx-num">Spacing (m)</th><th className="sx-num">W = A.w (kN)</th>
-                <th className="sx-num">G line (kN/m)</th><th className="sx-num">Q line (kN/m)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {state.comps.map((c, i) => {
-                const r = g?.rows[i];
-                return (
-                  <tr key={i}>
-                    <td className="sx-rownum">{i + 1}</td>
-                    <TextCell value={c.name} onChange={(v) => setComp(i, { name: v })} />
-                    <SelCell value={c.surface} options={['Wall', 'Roof']} onChange={(v) => setComp(i, { surface: v as 'Wall' | 'Roof' })} />
-                    <NumCell value={c.area} placeholder={r ? f(r.area) : ''} onChange={(v) => setComp(i, { area: v })} />
-                    <NumCell value={c.weight} placeholder={r ? f(r.weightKpa) : ''} onChange={(v) => setComp(i, { weight: v })} />
-                    <NumCell value={c.spacing} onChange={(v) => setComp(i, { spacing: v })} />
-                    <td className="bf-calc">{f(r?.weight)}</td>
-                    <td className="bf-calc">{f(r?.lineG)}</td>
-                    <td className="bf-calc">{f(r?.lineQ)}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </Panel>
     </>
   );
 }

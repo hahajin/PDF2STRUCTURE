@@ -3,22 +3,24 @@
 // 20 x 12 m on plan, in Auckland (IL2, 50 year life).
 
 import { parseNumber } from '../../units.ts';
-import { KL_ZONES, STRUCTURE_TYPES, WIND_DEFAULTS } from './nzsTables.ts';
+import { itemDef } from './nzsItems.ts';
+import type { ItemInput } from './nzsItemCalc.ts';
+import { STRUCTURE_TYPES, WIND_DEFAULTS } from './nzsTables.ts';
 import {
-  type ComponentInput, type DirectionInput, type LevelInput, type NzsInput, type WindFactors,
+  type DirectionInput, type LevelInput, type NzsInput, type WindFactors,
 } from './nzsCalc.ts';
 import type { Point } from './nzsGeometry.ts';
 
-export type TabId = 'summary' | 'site' | 'gravity' | 'wind' | 'snow' | 'seismic' | 'combos' | 'notes';
-export const TAB_IDS: TabId[] = ['summary', 'site', 'gravity', 'wind', 'snow', 'seismic', 'combos', 'notes'];
+export type TabId = 'summary' | 'site' | 'gravity' | 'components' | 'wind' | 'snow' | 'seismic' | 'combos' | 'notes';
+export const TAB_IDS: TabId[] = ['summary', 'site', 'gravity', 'components', 'wind', 'snow', 'seismic', 'combos', 'notes'];
 
 export interface DirRow {
   tc: string; md: string; ms: string; hillH: string; lu: string; x: string; hill: 'Upwind' | 'Downwind'; mlee: string;
 }
 
-export interface CompRow {
-  name: string; surface: 'Wall' | 'Roof'; area: string; weight: string; tp: string; mup: string; rp: string;
-  hi: string; kl: string; wind: 'Y' | 'N'; seismic: 'Y' | 'N'; spacing: string;
+export interface ItemRow {
+  type: string; name: string; level: string; qty: string; b: string; h: string; d: string; w: string; cf: string;
+  kl: string; tp: string; mup: string; rp: string; fix: string; barrier: string;
 }
 
 export interface VertexRow { x: string; y: string }
@@ -45,7 +47,7 @@ export interface State {
   levels: LevelRow[];
   minLateral: string;
   // gravity
-  rhoC: string; tPanel: string; hPanel: string; lPanel: string;
+  rhoC: string;
   // wind
   region: string; dirs: DirRow[]; factors: FactorTexts;
   wallArea: string; sealed: 'Sealed' | 'Not sealed'; cpiPlusOv: string; cpiMinusOv: string; parapet: string;
@@ -53,8 +55,8 @@ export interface State {
   snowRegion: string; ce: string; sgUlsOv: string; sgSlsOv: string; muOv: string;
   // seismic
   subsoil: string; Z: string; dist: string; mu: string; structure: string; t1Ov: string;
-  // component register
-  comps: CompRow[];
+  // appendages
+  items: ItemRow[];
 }
 
 const dir = (tc: string, hillH = '0', lu = '500'): DirRow =>
@@ -69,10 +71,11 @@ const roofLevel = (): LevelRow => ({
   ...floorLevel('Roof'), use: '', slabT: '0', sdl: '0.25', roofG: '0.4', partition: '',
 });
 
-const comp = (
-  name: string, surface: 'Wall' | 'Roof', area: string, weight: string, mup: string, kl: string,
-  wind: 'Y' | 'N', spacing = '',
-): CompRow => ({ name, surface, area, weight, tp: '0.3', mup, rp: '1', hi: '', kl, wind, seismic: 'Y', spacing });
+/** A catalogue item with blank parameters, so the typical values apply. A blank level uses the usual position. */
+export const newItem = (type: string): ItemRow => ({
+  type, name: itemDef(type)?.name ?? type, level: '', qty: '1', b: '', h: '', d: '', w: '', cf: '', kl: '', tp: '',
+  mup: '', rp: '', fix: '', barrier: '',
+});
 
 export const defaultState = (): State => ({
   tab: 'summary',
@@ -81,7 +84,7 @@ export const defaultState = (): State => ({
   vertices: [{ x: '0', y: '0' }, { x: '20', y: '0' }, { x: '20', y: '12' }, { x: '0', y: '12' }],
   levels: [floorLevel('Level 1', '3.6'), floorLevel('Level 2'), roofLevel()],
   minLateral: '2.5',
-  rhoC: '24', tPanel: '150', hPanel: '3.2', lPanel: '3.5',
+  rhoC: '24',
   region: 'A6',
   dirs: [
     dir('3'), dir('3'), dir('3'), dir('3'), dir('3'), dir('3'), dir('3'), dir('3'),
@@ -94,15 +97,7 @@ export const defaultState = (): State => ({
   wallArea: '10', sealed: 'Sealed', cpiPlusOv: '', cpiMinusOv: '', parapet: '0.9',
   snowRegion: 'None', ce: '1', sgUlsOv: '', sgSlsOv: '', muOv: '',
   subsoil: 'C', Z: '0.13', dist: '99', mu: '1.25', structure: STRUCTURE_TYPES[3].name, t1Ov: '',
-  comps: [
-    comp('Concrete wall panel (out-of-plane)', 'Wall', '', '', '1', KL_ZONES[0].name, 'Y'),
-    comp('Panel fixings / cast-in connections', 'Wall', '5', '', '1', KL_ZONES[1].name, 'Y'),
-    comp('Wall girt / steel cladding', 'Wall', '9', '0.15', '1.25', KL_ZONES[1].name, 'Y', '1.5'),
-    comp('Roof sheeting fixing', 'Roof', '0.5', '0.1', '1.25', KL_ZONES[3].name, 'Y'),
-    comp('Roof purlin', 'Roof', '7.2', '0.15', '1.25', KL_ZONES[2].name, 'Y', '1.2'),
-    comp('Suspended ceiling and services', 'Roof', '1', '0.3', '1', KL_ZONES[0].name, 'N'),
-    comp('Rooftop plant item (example)', 'Roof', '1', '5', '1', KL_ZONES[0].name, 'N'),
-  ],
+  items: ['roofsheet', 'purlin', 'parapet', 'hvac', 'precast', 'canopy'].map(newItem),
 });
 
 export function loadState(storageKey: string): State {
@@ -121,7 +116,7 @@ export function loadState(storageKey: string): State {
         merged.region = base.region;
         merged.dirs = merged.dirs.map((d) => ({ ...d, md: '' }));
       }
-      if (!Array.isArray(merged.comps) || merged.comps.length !== base.comps.length) merged.comps = base.comps;
+      if (!Array.isArray(merged.items)) merged.items = base.items;
       return merged;
     }
   } catch {
@@ -150,7 +145,7 @@ export const opt = (text: string) => {
 export function numericStrings(s: State): string[] {
   return [
     s.altitude, s.pitch, s.hn, s.il, s.life, s.minLateral,
-    s.rhoC, s.tPanel, s.hPanel, s.lPanel,
+    s.rhoC,
     ...s.vertices.flatMap((v) => [v.x, v.y]),
     ...s.levels.flatMap(({ name: _name, use: _use, ...numbers }) => Object.values(numbers)),
     ...s.dirs.flatMap((d) => [d.md, d.ms, d.hillH, d.lu, d.x, d.mlee]),
@@ -158,11 +153,9 @@ export function numericStrings(s: State): string[] {
     s.wallArea, s.cpiPlusOv, s.cpiMinusOv, s.parapet,
     s.ce, s.sgUlsOv, s.sgSlsOv, s.muOv,
     s.Z, s.dist, s.mu, s.t1Ov,
-    ...s.comps.flatMap((c) => [c.area, c.weight, c.tp, c.mup, c.rp, c.hi, c.spacing]),
+    ...s.items.flatMap(({ type: _type, name: _name, level: _level, ...numbers }) => Object.values(numbers)),
   ];
 }
-
-const klOf = (name: string) => KL_ZONES.find((z) => z.name === name)?.kl ?? 1;
 
 export function buildInput(s: State): NzsInput {
   const factors: WindFactors = {
@@ -185,20 +178,21 @@ export function buildInput(s: State): NzsInput {
     slabT: val(l.slabT), sdl: val(l.sdl), roofG: val(l.roofG), wallKpa: val(l.wallKpa), partition: val(l.partition),
     other: val(l.other), q: opt(l.q), widthX: opt(l.widthX), widthY: opt(l.widthY),
   }));
-  const comps: ComponentInput[] = s.comps.map((c) => ({
-    name: c.name, surface: c.surface, area: opt(c.area), weight: opt(c.weight), tp: val(c.tp), mup: val(c.mup),
-    rp: val(c.rp), hi: opt(c.hi), kl: klOf(c.kl), wind: c.wind === 'Y', seismic: c.seismic === 'Y', spacing: opt(c.spacing),
+  const items: ItemInput[] = s.items.map((i) => ({
+    type: i.type, name: i.name, level: i.level, qty: opt(i.qty) ?? 1, b: opt(i.b), h: opt(i.h), d: opt(i.d),
+    w: opt(i.w), cf: opt(i.cf), kl: opt(i.kl), tp: opt(i.tp), mup: opt(i.mup), rp: opt(i.rp), fix: opt(i.fix),
+    barrier: opt(i.barrier),
   }));
 
   return {
     altitude: val(s.altitude), vertices, levels, minLateral: val(s.minLateral), pitch: val(s.pitch), hn: opt(s.hn),
     il: val(s.il), life: val(s.life), roofUse: s.roofUse,
-    rhoC: val(s.rhoC), tPanel: val(s.tPanel), hPanel: val(s.hPanel), lPanel: val(s.lPanel),
+    rhoC: val(s.rhoC),
     region: s.region, dirs, factors,
     wallArea: val(s.wallArea), sealed: s.sealed === 'Sealed', cpiPlusOv: opt(s.cpiPlusOv), cpiMinusOv: opt(s.cpiMinusOv),
     parapet: val(s.parapet),
     snowRegion: s.snowRegion, ce: val(s.ce), sgUlsOv: opt(s.sgUlsOv), sgSlsOv: opt(s.sgSlsOv), muOv: opt(s.muOv),
     subsoil: s.subsoil as NzsInput['subsoil'], Z: val(s.Z), dist: val(s.dist), mu: val(s.mu), structure: s.structure,
-    t1Ov: opt(s.t1Ov), comps,
+    t1Ov: opt(s.t1Ov), items,
   };
 }

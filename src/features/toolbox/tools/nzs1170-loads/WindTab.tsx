@@ -1,10 +1,10 @@
 // Wind tab (W): site wind speed by direction, overall pressures for both wind cases
-// (AS/NZS 1170.2:2011 Cl 2 and 5), storey forces level by level, then component, cladding, interior wall and roof local pressures.
+// (AS/NZS 1170.2:2011 Cl 2 and 5), storey forces level by level, then cladding, interior wall and roof local pressures.
 
 import { FieldGrid, NumCell, SelCell, f } from '../../sheetCells';
 import { WindSectionChart } from './LoadDiagrams';
 import type { WindCase } from './nzsCalc';
-import { KL_ZONES, MD_DEFAULTS, TERRAIN_CATEGORIES, WIND_REGIONS } from './nzsTables';
+import { MD_DEFAULTS, TERRAIN_CATEGORIES, WIND_REGIONS } from './nzsTables';
 import { DataTable, Panel, calcField, numField, type TabProps } from './ui';
 
 const FACTORS: [keyof TabProps['state']['factors'], string, string][] = [
@@ -82,7 +82,7 @@ function StoreyForces({ axis, state, setLevel, result }: Pick<TabProps, 'state' 
   );
 }
 
-export default function WindTab({ state, set, setDir, setComp, setLevel, setFactor, input, result }: TabProps) {
+export default function WindTab({ state, set, setDir, setLevel, setFactor, input, result }: TabProps) {
   const nf = (k: Parameters<typeof numField>[2], label: string, title?: string, ph?: string) =>
     numField(state, set, k, label, title, ph);
   const w = result?.wind;
@@ -205,45 +205,13 @@ export default function WindTab({ state, set, setDir, setComp, setLevel, setFact
 
           <Panel
             className="bf-full"
-            title="6  Components and cladding"
+            title="6  Local pressure zones"
             note={`Local pressure factor a: walls ${f(w.aWall)} m, roof ${f(w.aRoof)} m. Roof zone Cp,e is the envelope of both wind cases; leeward wall governing Cp,e = ${f(w.leewardGov)}.`}
           >
             <DataTable
               head={['Roof zone', 'Suction Cp,e (case A)', 'Pressure Cp,e (case B)']}
               rows={w.envelope.map((e) => [e.name, e.suction, e.pressure])}
             />
-            <div className="sx-scroll">
-              <table className="sx-table bf-table nl-table-sel">
-                <thead>
-                  <tr>
-                    <th>Component</th><th>Surface</th><th className="sx-num">A (m2)</th><th className="sx-num">Ka</th>
-                    <th>Kl zone</th><th>Wind check</th>
-                    <th className="sx-num">Cp out</th><th className="sx-num">Cp in</th>
-                    <th className="sx-num">p out ULS</th><th className="sx-num">p in ULS</th>
-                    <th className="sx-num">p out SLS</th><th className="sx-num">p in SLS</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {w.components.map((c, i) => (
-                    <tr key={i}>
-                      <td className="bf-label">{c.name}</td>
-                      <td className="bf-label">{c.surface}</td>
-                      <td className="bf-calc">{f(c.area)}</td>
-                      <td className="bf-calc">{f(c.ka)}</td>
-                      <SelCell value={state.comps[i].kl} options={KL_ZONES.map((z) => z.name)} onChange={(v) => setComp(i, { kl: v })} />
-                      <SelCell value={state.comps[i].wind} options={['Y', 'N']} onChange={(v) => setComp(i, { wind: v as 'Y' | 'N' })} />
-                      <td className="bf-calc">{f(c.cpOut)}</td>
-                      <td className="bf-calc">{f(c.cpIn)}</td>
-                      <td className="bf-calc">{f(c.pOutUls)}</td>
-                      <td className="bf-calc">{f(c.pInUls)}</td>
-                      <td className="bf-calc">{f(c.pOutSls)}</td>
-                      <td className="bf-calc">{f(c.pInSls)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="sx-note">p out = suction (negative), p in = pressure (positive), kPa. Wall rows use the side wall 0-1h zone and the windward wall; roof rows use the roof envelope.</p>
           </Panel>
 
           <div className="nl-top">

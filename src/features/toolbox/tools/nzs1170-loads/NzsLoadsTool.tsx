@@ -11,6 +11,7 @@ import { useToolState, type ToolProps } from '../../useToolState';
 import '../beam-fea/beam-fea.css';
 import './nzs1170-loads.css';
 import CombosTab from './CombosTab';
+import ComponentsTab from './ComponentsTab';
 import GravityTab from './GravityTab';
 import { computeLoads, isNzsError, type NzsResult } from './nzsCalc';
 import {
@@ -28,6 +29,7 @@ const TABS: { id: TabId; label: string; letter?: string }[] = [
   { id: 'summary', label: 'Summary' },
   { id: 'site', label: 'Site & criteria' },
   { id: 'gravity', label: 'Gravity', letter: 'G, Q' },
+  { id: 'components', label: 'Components', letter: 'G, W, E' },
   { id: 'wind', label: 'Wind', letter: 'W' },
   { id: 'snow', label: 'Snow', letter: 'S' },
   { id: 'seismic', label: 'Earthquake', letter: 'E' },
@@ -36,7 +38,7 @@ const TABS: { id: TabId; label: string; letter?: string }[] = [
 ];
 
 const PANELS: Record<TabId, (p: TabProps) => JSX.Element> = {
-  summary: SummaryTab, site: SiteTab, gravity: GravityTab, wind: WindTab, snow: SnowTab,
+  summary: SummaryTab, site: SiteTab, gravity: GravityTab, components: ComponentsTab, wind: WindTab, snow: SnowTab,
   seismic: SeismicTab, combos: CombosTab, notes: NotesTab,
 };
 
@@ -47,8 +49,8 @@ export default function NzsLoadsTool({ storageKey }: ToolProps) {
   const set = (patch: Partial<State>) => setState((s) => ({ ...s, ...patch }));
   const setDir: TabProps['setDir'] = (i, patch) =>
     setState((s) => ({ ...s, dirs: s.dirs.map((d, k) => (k === i ? { ...d, ...patch } : d)) }));
-  const setComp: TabProps['setComp'] = (i, patch) =>
-    setState((s) => ({ ...s, comps: s.comps.map((c, k) => (k === i ? { ...c, ...patch } : c)) }));
+  const setItem: TabProps['setItem'] = (i, patch) =>
+    setState((s) => ({ ...s, items: s.items.map((c, k) => (k === i ? { ...c, ...patch } : c)) }));
   const setLevel: TabProps['setLevel'] = (i, patch) =>
     setState((s) => ({ ...s, levels: s.levels.map((l, k) => (k === i ? { ...l, ...patch } : l)) }));
   const setFactor: TabProps['setFactor'] = (key, v) =>
@@ -76,6 +78,7 @@ export default function NzsLoadsTool({ storageKey }: ToolProps) {
       `Snow: sg ${f(s.sgUls)} kPa, s ${f(s.sUls)} kPa ULS / ${f(s.sSls)} kPa SLS`,
       `Earthquake: T1 ${f(q.t1)} s, Cd ${f(q.uls.cdDesign)}, Wt ${f(q.wt)} kN, V ${f(q.vUls)} kN ULS, governing ${q.governing}`,
       ...result.lateral.map((l, i) => `${l.name}: G ${f(result.gravity.levels[i].G)} kN, Q ${f(result.gravity.levels[i].Q)} kN, wind X ${f(l.windX)} / Y ${f(l.windY)} kN, earthquake ${f(l.eq)} kN`),
+      ...result.items.map((x) => `${x.name} (${x.levelName}) x${x.qty}: G ${f(x.G)} kN, H ${f(x.H)} kN ${x.governs}`),
       `Roof: downward ${f(k.roofDown)} kPa, uplift ${f(k.roofUplift)} kPa`,
     ];
     try {
@@ -99,7 +102,7 @@ export default function NzsLoadsTool({ storageKey }: ToolProps) {
     document.getElementById(`nl-tab-${TABS[n].id}`)?.focus();
   };
 
-  const props: TabProps = { state, set, setDir, setComp, setLevel, setFactor, input, result };
+  const props: TabProps = { state, set, setDir, setItem, setLevel, setFactor, input, result };
   const Panel = PANELS[TAB_IDS.includes(state.tab) ? state.tab : 'summary'];
 
   return (

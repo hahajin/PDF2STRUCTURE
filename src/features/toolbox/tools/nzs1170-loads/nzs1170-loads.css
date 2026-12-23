@@ -150,3 +150,42 @@
   white-space: normal;
   vertical-align: bottom;
 }
+
+/* appendage catalogue tick list and parameter table */
+.nl-pick {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 8px;
+  padding: 8px;
+}
+
+.nl-pick fieldset {
+  min-width: 0;
+  border: 1px solid var(--sx-grid);
+  padding: 4px 8px 6px;
+}
+
+.nl-pick legend {
+  font-size: var(--sx-font-size-small);
+  font-weight: 600;
+}
+
+.nl-pick label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 1px 0;
+  font-size: var(--sx-font-size-small);
+}
+
+.nl-items input.sx-cell:not(.sx-cell-text) {
+  min-width: 52px;
+}
+
+.nl-items input.sx-cell-text {
+  min-width: 190px;
+}
+
+.nl-items td.nl-act {
+  white-space: nowrap;
+}

@@ -21,6 +21,7 @@ export default function NotesTab() {
         <p className="nl-text"><b>Lumped levels.</b> Each level takes half the wall height below and above. The ground floor is slab-on-grade and is not part of the seismic weight.</p>
         <p className="nl-text"><b>Imposed loads.</b> Typical AS/NZS 1170.1 values by use; no area reduction. Concentrated loads, storage heights and barriers are checked separately.</p>
         <p className="nl-text"><b>Minimum lateral.</b> Defaults to 2.5 % of G + psi_c.Q, set conservatively; confirm the percentage in your copy of AS/NZS 1170.0 Cl 6.2.2 with amendments.</p>
+        <p className="nl-text"><b>Appendages.</b> Catalogue sizes, weights and drag values are typical starting points. The canopy, tilted PV and top-face uplift coefficients and the 0.7 vertical earthquake factor are assumptions to confirm.</p>
         <p className="nl-text"><b>Snow.</b> kp is tabulated only for 1/150 (ULS) and 1/25 (SLS1); other return periods need a manual sg.</p>
       </Panel>
       <Panel className="bf-full" title="3  Not included">

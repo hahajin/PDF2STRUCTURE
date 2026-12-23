@@ -50,12 +50,12 @@ export default function SnowTab({ state, set, input, result }: TabProps) {
       </div>
 
       {s && (
-        <Panel className="bf-full" title="3  Snow line loads on roof members">
+        <Panel className="bf-full" title="3  Snow on roof-mounted items">
           <DataTable
-            head={['Roof component', 'Spacing (m)', 's ULS (kPa)', 'Line load ULS (kN/m)', 'Line load SLS (kN/m)']}
-            rows={s.lineLoads.map((l) => [l.name, l.spacing, l.areaUls, l.lineUls, l.lineSls])}
+            head={['Item', 'b (m)', 'd (m)', 'Snow ULS (kN)']}
+            rows={(result?.items ?? []).filter((x) => x.def.wind === 'roof' || x.def.wind === 'canopy').map((x) => [x.name, x.b, x.d, x.snow])}
           />
-          <p className="sx-note">Spacing is set in the Gravity tab register; blank spacing is taken as 1 m.</p>
+          <p className="sx-note">Items are selected on the Components tab.</p>
         </Panel>
       )}
     </>
