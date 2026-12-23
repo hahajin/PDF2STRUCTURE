@@ -189,3 +189,18 @@
 .nl-items td.nl-act {
   white-space: nowrap;
 }
+
+/* level heading rows above their floor zones */
+.nl-levels tr.nl-level > td {
+  border-top: 2px solid var(--sx-grid);
+  background: var(--sx-bg-head);
+  font-weight: 600;
+}
+
+.nl-levels input.sx-cell-text {
+  min-width: 140px;
+}
+
+.nl-levels select.sx-cell {
+  min-width: 118px;
+}

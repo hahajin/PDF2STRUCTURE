@@ -28,17 +28,30 @@ export interface WindFactors {
   cpiPlus: number; cpiMinus: number;
 }
 
+/** Floor: inside the site outline. Void: an opening in it. Outrigger: floor beyond the outline. */
+export type ZoneKind = 'Floor' | 'Void' | 'Outrigger';
+export const ZONE_KINDS: ZoneKind[] = ['Floor', 'Void', 'Outrigger'];
+
+/** One part of a level with its own use and loads. */
+export interface ZoneInput {
+  name: string; kind: ZoneKind;
+  /** Occupancy (ignored on the roof, which uses the roof use). */
+  use: string;
+  /** m2; null on one floor zone = the plan area left after the voids and other floor zones. */
+  area: number | null;
+  slabT: number; sdl: number; roofG: number; partition: number;
+  /** Imposed load (kPa); null = AS/NZS 1170.1 value for the use. */
+  q: number | null;
+}
+
 export interface LevelInput {
   name: string;
   /** Storey height below this level (m). */
   height: number;
-  /** Floor occupancy (ignored on the roof, which uses the roof use). */
-  use: string;
-  /** null = plan outline area / perimeter / overall width. */
-  area: number | null; wallLength: number | null;
-  slabT: number; sdl: number; roofG: number; wallKpa: number; partition: number; other: number;
-  /** Imposed load (kPa); null = AS/NZS 1170.1 value for the use. */
-  q: number | null;
+  zones: ZoneInput[];
+  /** null = plan outline perimeter / overall width. */
+  wallLength: number | null;
+  wallKpa: number; other: number;
   /** Overall width facing wind along X / along Y at this level (m); null = plan outline. */
   widthX: number | null; widthY: number | null;
 }
@@ -157,9 +170,19 @@ export interface SeismicResult {
   c0: number;
 }
 
+export interface GravityZone {
+  name: string; kind: ZoneKind; use: string; area: number; q: number;
+  slab: number; roof: number; sdl: number; partition: number; G: number; Q: number;
+}
+
 export interface GravityLevel {
-  name: string; isRoof: boolean; use: string; z: number; area: number; wallLength: number; trib: number;
-  slabKpa: number; q: number; psiE: number;
+  name: string; isRoof: boolean; z: number; wallLength: number; trib: number;
+  zones: GravityZone[];
+  /** Loaded area: floor zones plus outriggers (m2). */
+  area: number; voidArea: number; outriggerArea: number;
+  slabKpa: number; q: number;
+  /** Q-weighted combination factors of the zones. */
+  psiE: number; psiC: number;
   slab: number; roof: number; sdl: number; wall: number; partition: number; other: number;
   G: number; Q: number; uls: number; seismic: number;
   /** Totals of this level and all levels above (kN). */
@@ -259,8 +282,8 @@ export function computeLoads(inp: NzsInput): NzsResult | NzsError {
   if (typeof plan === 'string') return { error: plan };
   if (!inp.levels.length) return { error: 'Add at least one level (Site & criteria tab).' };
   if (inp.levels.some((l) => !(l.height > 0))) return { error: 'Every level needs a storey height above zero.' };
-  if (inp.levels.some((l) => [l.area, l.widthX, l.widthY].some((v) => v !== null && !(v > 0)))) {
-    return { error: 'Level area and width overrides must be above zero (or blank).' };
+  if (inp.levels.some((l) => [l.widthX, l.widthY].some((v) => v !== null && !(v > 0)))) {
+    return { error: 'Level width overrides must be above zero (or blank).' };
   }
   let z = 0;
   const elev = inp.levels.map((l) => (z += l.height));
@@ -282,10 +305,24 @@ export function computeLoads(inp: NzsInput): NzsResult | NzsError {
   if (!SUBSOIL_CLASSES.includes(inp.subsoil)) return { error: 'Select a subsoil class.' };
 
   const hn = inp.hn ?? h;
-  const roofArea = inp.levels[inp.levels.length - 1].area ?? plan.area;
+  // Zone areas by level; a blank floor zone takes what is left of the plan outline.
+  const zoneAreas: number[][] = [];
+  for (const l of inp.levels) {
+    if (l.zones.some((q) => q.area !== null && q.area < 0)) return { error: `${l.name}: zone areas cannot be negative.` };
+    const balance = l.zones.filter((q) => q.kind === 'Floor' && q.area === null);
+    if (balance.length > 1) return { error: `${l.name}: only one floor zone can have a blank area (Gravity tab).` };
+    const taken = l.zones.reduce((s, q) => s + (q.kind === 'Outrigger' ? 0 : q.area ?? 0), 0);
+    if (balance.length && taken > plan.area + 1e-6) {
+      return { error: `${l.name}: voids and floor zones exceed the plan outline area (Gravity tab).` };
+    }
+    zoneAreas.push(l.zones.map((q) => q.area ?? (q.kind === 'Floor' ? Math.max(0, plan.area - taken) : 0)));
+  }
+  const loadedArea = (i: number) =>
+    zoneAreas[i].reduce((s, a, k) => s + (inp.levels[i].zones[k].kind === 'Void' ? 0 : a), 0);
+  const roofArea = loadedArea(inp.levels.length - 1);
   const perimeter = plan.perimeter;
   const fac = inp.factors;
-  const floorUses = inp.levels.slice(0, -1).map((l) => l.use);
+  const floorUses = inp.levels.slice(0, -1).flatMap((l) => l.zones.filter((q) => q.kind !== 'Void').map((q) => q.use));
   // Combination factors shown for the most demanding floor use in the building.
   const floorUse = floorUses.reduce(
     (a, u) => ((PSI_TABLE[u]?.psiC ?? 0) > (PSI_TABLE[a]?.psiC ?? 0) ? u : a), floorUses[0] ?? 'Offices');
@@ -527,24 +564,43 @@ export function computeLoads(inp: NzsInput): NzsResult | NzsError {
   // ---- Gravity -----------------------------------------------------------------
   const gLevels: GravityLevel[] = inp.levels.map((l, i) => {
     const isRoof = i === n - 1;
-    const use = isRoof ? inp.roofUse : l.use;
-    const area = l.area ?? plan.area;
     const wallLength = l.wallLength ?? plan.perimeter;
     const trib = l.height / 2 + (isRoof ? inp.parapet : inp.levels[i + 1].height / 2);
-    const slabKpa = panelWeight(l.slabT, inp.rhoC);
-    const q = l.q ?? (isRoof ? ROOF_Q[inp.roofUse] ?? 0.25 : IMPOSED_Q[l.use] ?? 3);
-    const psiE = isRoof ? SEISMIC.psiERoof : (PSI_TABLE[l.use] ?? PSI_TABLE.Offices).psiE;
-    const slab = slabKpa * area;
-    const roof = (isRoof ? l.roofG : 0) * area;
-    const sdl = l.sdl * area;
+    let psiEQ = 0;
+    let psiCQ = 0;
+    const zones: GravityZone[] = l.zones.map((part, k) => {
+      const isVoid = part.kind === 'Void';
+      const use = isRoof ? inp.roofUse : part.use;
+      const area = zoneAreas[i][k];
+      const q = isVoid ? 0 : part.q ?? (isRoof ? ROOF_Q[inp.roofUse] ?? 0.25 : IMPOSED_Q[part.use] ?? 3);
+      const loaded = isVoid ? 0 : area;
+      const slab = panelWeight(part.slabT, inp.rhoC) * loaded;
+      const roof = (isRoof ? part.roofG : 0) * loaded;
+      const sdl = part.sdl * loaded;
+      const partition = (isRoof ? 0 : part.partition) * loaded;
+      const Q = q * loaded;
+      const psi = isRoof ? psiRoof : PSI_TABLE[part.use] ?? psiFloor;
+      psiEQ += (isRoof ? SEISMIC.psiERoof : psi.psiE) * Q;
+      psiCQ += psi.psiC * Q;
+      return { name: part.name, kind: part.kind, use, area, q, slab, roof, sdl, partition, G: slab + roof + sdl + partition, Q };
+    });
+    const sum = (fn: (q: GravityZone) => number) => zones.reduce((s, q) => s + fn(q), 0);
+    const area = loadedArea(i);
+    const slab = sum((q) => q.slab);
+    const roof = sum((q) => q.roof);
+    const sdl = sum((q) => q.sdl);
+    const partition = sum((q) => q.partition);
     const wall = l.wallKpa * wallLength * trib;
-    const partition = (isRoof ? 0 : l.partition) * area;
     const G = slab + roof + sdl + wall + partition + l.other;
-    const Q = q * area;
+    const Q = sum((q) => q.Q);
     return {
-      name: l.name, isRoof, use, z: elev[i], area, wallLength, trib, slabKpa, q, psiE,
+      name: l.name, isRoof, z: elev[i], wallLength, trib, zones, area,
+      voidArea: sum((q) => (q.kind === 'Void' ? q.area : 0)),
+      outriggerArea: sum((q) => (q.kind === 'Outrigger' ? q.area : 0)),
+      slabKpa: area > 0 ? slab / area : 0, q: area > 0 ? Q / area : 0,
+      psiE: Q > 0 ? psiEQ / Q : 0, psiC: Q > 0 ? psiCQ / Q : 0,
       slab, roof, sdl, wall, partition, other: l.other, G, Q,
-      uls: Math.max(1.35 * G, 1.2 * G + 1.5 * Q), seismic: G + psiE * Q, cumG: 0, cumQ: 0, cumUls: 0,
+      uls: Math.max(1.35 * G, 1.2 * G + 1.5 * Q), seismic: G + psiEQ, cumG: 0, cumQ: 0, cumUls: 0,
     };
   });
   let cumG = 0;
@@ -556,7 +612,7 @@ export function computeLoads(inp: NzsInput): NzsResult | NzsError {
   }
   const top = gLevels[n - 1];
   // Roof dead load per m2: roof build-up, any roof slab and services (walls are kept separate).
-  const G = top.slabKpa + inp.levels[n - 1].roofG + inp.levels[n - 1].sdl;
+  const G = top.area > 0 ? (top.slab + top.roof + top.sdl) / top.area : 0;
   const Q = top.q;
 
   const gravity: GravityResult = {
@@ -592,8 +648,7 @@ export function computeLoads(inp: NzsInput): NzsResult | NzsError {
   // ---- Storey lateral forces, ULS ------------------------------------------------
   // Minimum lateral resistance (AS/NZS 1170.0 Cl 6.2.2) acts at every level on G + psi_c.Q.
   const lateral: LateralRow[] = gLevels.map((l, i) => {
-    const psiC = (l.isRoof ? psiRoof : PSI_TABLE[l.use] ?? psiFloor).psiC;
-    const minimum = (inp.minLateral / 100) * (l.G + psiC * l.Q);
+    const minimum = (inp.minLateral / 100) * (l.G + l.psiC * l.Q);
     const eq = seismic.levels[i].force;
     const wx = windLevels[i].x.force;
     const wy = windLevels[i].y.force;
@@ -606,7 +661,12 @@ export function computeLoads(inp: NzsInput): NzsResult | NzsError {
   const snowKpOk = rp.snow === 150 && (rp.sls1 === 25 || rp.sls1 === null);
   const rectangularity = plan.area / (plan.dx * plan.dy);
   const esm = h < 10 || seismic.t1 <= 0.4 ? 'OK' : seismic.t1 < 2 ? 'REGULAR ONLY' : 'CHECK';
+  const unclosed = inp.levels.filter((l, i) => {
+    const inside = zoneAreas[i].reduce((s, a, k) => s + (l.zones[k].kind === 'Outrigger' ? 0 : a), 0);
+    return Math.abs(inside - plan.area) > 0.005 * plan.area;
+  }).map((l) => l.name);
   const checks: CheckRow[] = [
+    { text: 'Floor zones + voids match the plan outline area', ok: !unclosed.length, result: unclosed.length ? 'CHECK' : 'OK', comment: unclosed.length ? `${unclosed.join(', ')}: check the zone areas (Gravity tab), or confirm a set-back` : 'Outriggers are additional to the outline' },
     { text: 'Plan close to a rectangle (area / bounding box >= 0.9)', ok: rectangularity >= 0.9, result: rectangularity >= 0.9 ? 'OK' : 'CHECK', comment: 'AS/NZS 1170.2 Section 5 coefficients are for rectangular enclosed buildings; the overall X and Y dimensions are used' },
     { text: 'Equivalent static method permitted (NZS 1170.5 Cl 6.1.2)', ok: esm === 'OK', result: esm, comment: 'Permitted if h < 10 m, T1 <= 0.4 s, or T1 < 2 s and the structure is regular (Cl 4.5); otherwise use modal analysis' },
     { text: 'Roof pitch < 10 deg (Cp,e tables used)', ok: inp.pitch < 10, result: inp.pitch < 10 ? 'OK' : 'CHECK', comment: 'Pitch >= 10 deg: use Tables 5.2(B), 5.3(A)/(B) directly' },

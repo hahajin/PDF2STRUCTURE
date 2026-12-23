@@ -107,13 +107,13 @@ export default function SiteTab({ state, set, setLevel, input, result }: TabProp
 
           <Panel
             title="3  Levels (bottom to top)"
-            note="The ground floor is slab-on-grade and is not listed. A blank area uses the plan outline area; enter a value for a set-back or a void."
+            note="The ground floor is slab-on-grade and is not listed. Areas come from the floor zones, voids and outriggers on the Gravity tab."
           >
             <div className="sx-scroll">
               <table className="sx-table bf-table">
                 <thead>
                   <tr>
-                    <th>Level</th><th className="sx-num">Storey height below (m)</th><th className="sx-num">Area (m2)</th>
+                    <th>Level</th><th className="sx-num">Storey height below (m)</th><th className="sx-num">Loaded area (m2)</th>
                     <th className="sx-num">Elevation (m)</th><th />
                   </tr>
                 </thead>
@@ -125,7 +125,7 @@ export default function SiteTab({ state, set, setLevel, input, result }: TabProp
                       <tr key={i}>
                         <TextCell value={l.name} onChange={(v) => setLevel(i, { name: v })} />
                         <NumCell value={l.height} onChange={(v) => setLevel(i, { height: v })} />
-                        <NumCell value={l.area} placeholder={f(r?.area)} onChange={(v) => setLevel(i, { area: v })} />
+                        <td className="bf-calc">{f(r?.area)}</td>
                         <td className="bf-calc">{f(r?.z)}</td>
                         <td className="nl-act">
                           {!isRoof && (

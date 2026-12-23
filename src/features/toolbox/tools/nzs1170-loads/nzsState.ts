@@ -7,7 +7,7 @@ import { itemDef } from './nzsItems.ts';
 import type { ItemInput } from './nzsItemCalc.ts';
 import { STRUCTURE_TYPES, WIND_DEFAULTS, WIND_EDITIONS, WIND_STANDARDS, type WindStandard } from './nzsTables.ts';
 import {
-  type DirectionInput, type LevelInput, type NzsInput, type WindFactors,
+  type DirectionInput, type LevelInput, type NzsInput, type WindFactors, type ZoneKind,
 } from './nzsCalc.ts';
 import type { Point } from './nzsGeometry.ts';
 
@@ -25,9 +25,14 @@ export interface ItemRow {
 
 export interface VertexRow { x: string; y: string }
 
+export interface ZoneRow {
+  name: string; kind: ZoneKind; use: string; area: string; slabT: string; sdl: string; roofG: string;
+  partition: string; q: string;
+}
+
 export interface LevelRow {
-  name: string; height: string; use: string; area: string; wallLength: string; slabT: string; sdl: string;
-  roofG: string; wallKpa: string; partition: string; other: string; q: string; widthX: string; widthY: string;
+  name: string; height: string; zones: ZoneRow[]; wallLength: string; wallKpa: string; other: string;
+  widthX: string; widthY: string;
 }
 
 export type LevelKey = keyof LevelRow;
@@ -62,14 +67,33 @@ export interface State {
 const dir = (tc: string, hillH = '0', lu = '500'): DirRow =>
   ({ tc, md: '', ms: '1', hillH, lu, x: '0', hill: 'Upwind', mlee: '1' });
 
-export const floorLevel = (name: string, height = '3.2'): LevelRow => ({
-  name, height, use: 'Offices', area: '', wallLength: '', slabT: '150', sdl: '0.6', roofG: '', wallKpa: '0.6',
-  partition: '0.5', other: '0', q: '', widthX: '', widthY: '',
+export const floorZone = (name: string, patch: Partial<ZoneRow> = {}): ZoneRow => ({
+  name, kind: 'Floor', use: 'Offices', area: '', slabT: '150', sdl: '0.6', roofG: '', partition: '0.5', q: '',
+  ...patch,
 });
 
-const roofLevel = (): LevelRow => ({
-  ...floorLevel('Roof'), use: '', slabT: '0', sdl: '0.25', roofG: '0.4', partition: '',
+export const roofZone = (name: string, patch: Partial<ZoneRow> = {}): ZoneRow =>
+  floorZone(name, { use: '', slabT: '0', sdl: '0.25', roofG: '0.4', partition: '', ...patch });
+
+export const floorLevel = (name: string, height = '3.2', zones: ZoneRow[] = [floorZone('Office')]): LevelRow => ({
+  name, height, zones, wallLength: '', wallKpa: '0.6', other: '0', widthX: '', widthY: '',
 });
+
+const roofLevel = (): LevelRow => floorLevel('Roof', '3.2', [roofZone('Roof')]);
+
+const voidZone = (area: string) =>
+  floorZone('Stair / lift void', { kind: 'Void', use: '', area, slabT: '', sdl: '', partition: '' });
+
+/** Levels saved before zones existed carried one set of loads each; they become a single zone. */
+function toZones(level: LevelRow & Partial<ZoneRow>, isRoof: boolean): LevelRow {
+  if (Array.isArray(level.zones)) return level;
+  const { use, area, slabT, sdl, roofG, partition, q, ...rest } = level;
+  const make = isRoof ? roofZone : floorZone;
+  const old = Object.fromEntries(
+    Object.entries({ use, area, slabT, sdl, roofG, partition, q }).filter(([, v]) => v !== undefined),
+  );
+  return { ...rest, zones: [make(isRoof ? 'Roof' : use || 'Floor', old)] };
+}
 
 /** A catalogue item with blank parameters, so the typical values apply. A blank level uses the usual position. */
 export const newItem = (type: string): ItemRow => ({
@@ -82,7 +106,19 @@ export const defaultState = (): State => ({
   project: 'Office building - example', altitude: '25', pitch: '3', roofType: 'Flat', hn: '', il: '2', life: '50',
   roofUse: 'All other roofs',
   vertices: [{ x: '0', y: '0' }, { x: '20', y: '0' }, { x: '20', y: '12' }, { x: '0', y: '12' }],
-  levels: [floorLevel('Level 1', '3.6'), floorLevel('Level 2'), roofLevel()],
+  levels: [
+    floorLevel('Level 1', '3.6', [
+      floorZone('Office'),
+      floorZone('Storage', { use: 'Storage', area: '30' }),
+      voidZone('10'),
+    ]),
+    floorLevel('Level 2', '3.2', [
+      floorZone('Office'),
+      voidZone('10'),
+      floorZone('Balcony outrigger', { kind: 'Outrigger', area: '12', partition: '0', q: '4' }),
+    ]),
+    roofLevel(),
+  ],
   minLateral: '2.5',
   rhoC: '24',
   windStd: '2021', region: 'NZ2',
@@ -111,6 +147,7 @@ export function loadState(storageKey: string): State {
       if (!Array.isArray(merged.dirs) || merged.dirs.length !== base.dirs.length) merged.dirs = base.dirs;
       if (!Array.isArray(merged.vertices)) merged.vertices = base.vertices;
       if (!Array.isArray(merged.levels) || !merged.levels.length) merged.levels = base.levels;
+      merged.levels = merged.levels.map((l, i) => toZones(l, i === merged.levels.length - 1));
       // States saved before the edition could be chosen go to the 2021 NZ regions. An NZ region already
       // chosen is kept; any other region is replaced, and the Md typed for it is dropped.
       if (!WIND_STANDARDS.includes(merged.windStd)) merged.windStd = base.windStd;
@@ -150,7 +187,8 @@ export function numericStrings(s: State): string[] {
     s.altitude, s.pitch, s.hn, s.il, s.life, s.minLateral,
     s.rhoC,
     ...s.vertices.flatMap((v) => [v.x, v.y]),
-    ...s.levels.flatMap(({ name: _name, use: _use, ...numbers }) => Object.values(numbers)),
+    ...s.levels.flatMap(({ name: _name, zones: _zones, ...numbers }) => Object.values(numbers)),
+    ...s.levels.flatMap((l) => l.zones.flatMap(({ name: _name, kind: _kind, use: _use, ...numbers }) => Object.values(numbers))),
     ...s.dirs.flatMap((d) => [d.md, d.ms, d.hillH, d.lu, d.x, d.mlee]),
     ...Object.values(s.factors),
     s.wallArea, s.cpiPlusOv, s.cpiMinusOv, s.parapet,
@@ -177,9 +215,12 @@ export function buildInput(s: State): NzsInput {
     return x === null || y === null ? [] : [{ x, y }];
   });
   const levels: LevelInput[] = s.levels.map((l) => ({
-    name: l.name, height: val(l.height), use: l.use, area: opt(l.area), wallLength: opt(l.wallLength),
-    slabT: val(l.slabT), sdl: val(l.sdl), roofG: val(l.roofG), wallKpa: val(l.wallKpa), partition: val(l.partition),
-    other: val(l.other), q: opt(l.q), widthX: opt(l.widthX), widthY: opt(l.widthY),
+    name: l.name, height: val(l.height), wallLength: opt(l.wallLength), wallKpa: val(l.wallKpa), other: val(l.other),
+    widthX: opt(l.widthX), widthY: opt(l.widthY),
+    zones: l.zones.map((z) => ({
+      name: z.name, kind: z.kind, use: z.use, area: opt(z.area), slabT: val(z.slabT), sdl: val(z.sdl),
+      roofG: val(z.roofG), partition: val(z.partition), q: opt(z.q),
+    })),
   }));
   const items: ItemInput[] = s.items.map((i) => ({
     type: i.type, name: i.name, level: i.level, qty: opt(i.qty) ?? 1, b: opt(i.b), h: opt(i.h), d: opt(i.d),
