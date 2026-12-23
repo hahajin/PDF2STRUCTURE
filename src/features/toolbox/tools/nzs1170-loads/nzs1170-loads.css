@@ -133,3 +133,20 @@
   color: var(--sx-error);
   font-weight: 600;
 }
+
+/* add / remove buttons of the vertex and level tables */
+.nl-bar {
+  padding: 4px 8px;
+  border-top: 1px solid var(--sx-grid);
+}
+
+.nl-root td.nl-act {
+  width: 1%;
+  text-align: center;
+}
+
+/* level tables: let long headings wrap so the columns stay narrow */
+.nl-levels th {
+  white-space: normal;
+  vertical-align: bottom;
+}

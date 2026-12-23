@@ -4,7 +4,7 @@
 import { isValidElement, type ReactNode } from 'react';
 
 import { NumCell, f, type Field } from '../../sheetCells';
-import type { CompRow, DirRow, FactorTexts, LineRow, State } from './nzsState';
+import type { CompRow, DirRow, FactorTexts, LevelRow, State } from './nzsState';
 import type { NzsInput, NzsResult } from './nzsCalc';
 
 export interface TabProps {
@@ -12,7 +12,7 @@ export interface TabProps {
   set: (patch: Partial<State>) => void;
   setDir: (i: number, patch: Partial<DirRow>) => void;
   setComp: (i: number, patch: Partial<CompRow>) => void;
-  setLine: (i: number, patch: Partial<LineRow>) => void;
+  setLevel: (i: number, patch: Partial<LevelRow>) => void;
   setFactor: (key: keyof FactorTexts, v: string) => void;
   input: NzsInput;
   result: NzsResult | null;

@@ -1,17 +1,12 @@
-// Earthquake tab (E): NZS 1170.5 equivalent static method, seismic weight schedule,
+// Earthquake tab (E): NZS 1170.5 equivalent static method, seismic weight and storey forces by level,
 // base shear, and seismic parts and components.
 
 import { FieldGrid, NumCell, SelCell, f } from '../../sheetCells';
 import { SpectrumChart } from './LoadDiagrams';
-import { LINE_DEFS, LINE_GROUPS, type Basis } from './nzsCalc';
 import { STRUCTURE_TYPES, SUBSOIL_CLASSES, Z_PRESETS } from './nzsTables';
 import { DataTable, Panel, calcField, numField, type TabProps } from './ui';
 
-const UNITS: Record<Basis, string> = {
-  Area: 'm2 x kPa', 'Len x Ht': 'm x m x kPa', Length: 'm x kN/m', Number: 'no. x kN', 'Lump sum': 'kN',
-};
-
-export default function SeismicTab({ state, set, setComp, setLine, result }: TabProps) {
+export default function SeismicTab({ state, set, setComp, result }: TabProps) {
   const nf = (k: Parameters<typeof numField>[2], label: string, title?: string, ph?: string) =>
     numField(state, set, k, label, title, ph);
   const q = result?.seismic;
@@ -43,7 +38,8 @@ export default function SeismicTab({ state, set, setComp, setLine, result }: Tab
                 nf('mu', 'Ductility mu'),
                 { label: 'Structure type', cell: <SelCell value={state.structure} options={STRUCTURE_TYPES.map((s) => s.name)} onChange={(v) => set({ structure: v })} /> },
                 nf('t1Ov', 'T1 override (s)', 'Blank uses the approximate period', q ? f(q.t1Approx) : undefined),
-                nf('wallHt', 'Wall height used (m)', 'For the weight schedule, blank = h', f(Number(state.h))),
+                nf('hn', 'Seismic height hn (m)', 'Blank uses the roof height', f(result?.h)),
+                nf('minLateral', 'Minimum lateral (%)', '% of G + psi_c.Q at every level, AS/NZS 1170.0 Cl 6.2.2'),
               ]}
             />
           </Panel>
@@ -91,58 +87,22 @@ export default function SeismicTab({ state, set, setComp, setLine, result }: Tab
 
           <Panel
             className="bf-full"
-            title="4  Seismic weight schedule"
-            note="Blank cells use the default shown in grey (linked to roof area, G, wall weight or perimeter). Weight = quantity x height x unit weight x trib. factor when Incl. is Y."
+            title="4  Seismic weight and forces by level"
+            note="Wi = G + psi_E.Q (psi_E = 0 for roofs, loads from the Gravity tab). Fi = Ft + 0.92 V.Wi.hi / sum(W.h), with Ft = 0.08 V at the roof only (NZS 1170.5 Cl 6.2.1.3). Torsion is the accidental moment Fi x eccentricity."
           >
-            <div className="sx-scroll">
-              <table className="sx-table bf-table nl-wide-name nl-table-sel">
-                <thead>
-                  <tr>
-                    <th className="sx-rownum">No.</th><th>Item</th><th>Group</th><th>Basis</th>
-                    <th className="sx-num">Quantity</th><th className="sx-num">Height (m)</th>
-                    <th className="sx-num">Unit weight</th><th className="sx-num">Trib.</th><th>Incl.</th>
-                    <th className="sx-num">Weight (kN)</th><th>Units</th><th>Note</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {LINE_DEFS.map((d, i) => {
-                    const l = state.lines[i];
-                    const r = q.lines[i];
-                    return (
-                      <tr key={i}>
-                        <td className="sx-rownum">{i + 1}</td>
-                        <td className="bf-label">{d.name}</td>
-                        <td className="bf-label">{d.group}</td>
-                        <td className="bf-label">{d.basis}</td>
-                        <NumCell value={l.qty} placeholder={f(r.qty)} onChange={(v) => setLine(i, { qty: v })} />
-                        {d.basis === 'Len x Ht'
-                          ? <NumCell value={l.height} placeholder={r.height === null ? '' : f(r.height)} onChange={(v) => setLine(i, { height: v })} />
-                          : <td className="bf-label">-</td>}
-                        {d.basis === 'Lump sum'
-                          ? <td className="bf-label">-</td>
-                          : <NumCell value={l.unit} placeholder={f(r.unit)} onChange={(v) => setLine(i, { unit: v })} />}
-                        <NumCell value={l.trib} onChange={(v) => setLine(i, { trib: v })} />
-                        <SelCell value={l.incl} options={['Y', 'N']} onChange={(v) => setLine(i, { incl: v as 'Y' | 'N' })} />
-                        <td className="bf-calc">{f(r.weight)}</td>
-                        <td className="bf-label">{UNITS[d.basis]}</td>
-                        <td className="bf-label bf-note">{d.note}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
             <DataTable
-              head={['Group', 'Weight (kN)', 'Share']}
+              head={['Level', 'hi (m)', 'G (kN)', 'psi_E', 'Q (kN)', 'Wi (kN)', 'Fi (kN)', 'Storey shear (kN)',
+                'Moment at storey base (kN.m)', 'Torsion, F along X (kN.m)', 'Torsion, F along Y (kN.m)']}
+              rows={[...q.levels].reverse().map((l) => [l.name, l.z, l.G, l.psiE, l.Q, l.W, l.force, l.shear,
+                l.moment, l.torsionX, l.torsionY])}
+            />
+            <DataTable
+              head={['Seismic weight made up of', 'Weight (kN)', 'Share']}
               rows={[
-                ...LINE_GROUPS.map((g) => {
-                  const r = q.groups.find((x) => x.group === g);
-                  return [g, r?.weight ?? 0, r ? `${(r.share * 100).toFixed(1)} %` : '-'];
-                }),
+                ...q.groups.map((r) => [r.group, r.weight, `${(r.share * 100).toFixed(1)} %`]),
                 ['Total seismic weight Wt', q.wt, '100 %'],
               ]}
             />
-            {q.scheduleCheck !== 'OK' && <p className="sx-note sx-error">{q.scheduleCheck}</p>}
           </Panel>
 
           <div className="bf-two">
@@ -151,17 +111,18 @@ export default function SeismicTab({ state, set, setComp, setLine, result }: Tab
                 head={['Quantity', 'ULS', 'SLS1', 'Unit']}
                 rows={[
                   ['Base shear V = Cd.Wt', q.vUls, q.vSls, 'kN'],
-                  ['Top force Ft = 0.08 V (T1 > 0.4 s)', q.ft, null, 'kN'],
-                  ['Eccentricity 0.1b (perp. to L)', q.eccPerpL, null, 'm'],
-                  ['Eccentricity 0.1b (perp. to B)', q.eccPerpB, null, 'm'],
-                  ['Drift limit (2.5 % ULS, 1 % SLS)', q.driftUls, q.driftSls, 'mm'],
+                  ['Top force Ft = 0.08 V (roof level)', q.ft, null, 'kN'],
+                  ['Base overturning moment', q.baseMoment, null, 'kN.m'],
+                  ['Accidental eccentricity, force along X (0.1 x Y size)', q.eccY, null, 'm'],
+                  ['Accidental eccentricity, force along Y (0.1 x X size)', q.eccX, null, 'm'],
+                  ['Inter-storey drift limit, tallest storey (2.5 % ULS, 1 % SLS)', q.driftUls, q.driftSls, 'mm'],
                 ]}
               />
             </Panel>
             <Panel title="6  Earthquake or wind?">
               <DataTable
                 head={['Quantity', 'kN']}
-                rows={[['Earthquake V (ULS)', q.vUls], ['Wind F (ULS, governing case)', q.windForce]]}
+                rows={[['Earthquake V (ULS)', q.vUls], ['Wind base shear (ULS, larger axis)', q.windForce]]}
               />
               <p className="sx-note">Governing lateral action: <b>{q.governing}</b>.</p>
             </Panel>

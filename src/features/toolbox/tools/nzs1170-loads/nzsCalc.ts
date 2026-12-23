@@ -1,27 +1,25 @@
-// NZS 1170 load calculations for a single rectangular building with a flat or low-pitched
-// roof (pitch < 10 deg). A port of the calculation sheets of NZS1170_Load_Methodology.xlsm:
-//   3_Wind_Overall, 4_Wind_Components, 4A_Wind_Elements (walls, interior walls, roof zones),
-//   5_Snow, 6_Seismic_Overall, 7_Seismic_Parts and 8_Combinations.
-// Pure functions: numbers in, numbers out. `null` for an optional input means "use the default
-// the workbook links to"; the value that was used is returned so the page can show it.
-//
-// Not ported (see the Notes tab): the plan-outline / edge schedule, parapet, hoarding, free-standing
-// wall and canopy sheets (4B and 4A sections F-H) and the VBA diagrams.
+// NZS 1170 load calculations for a multi-storey building on a polygon plan with a flat or
+// low-pitched roof (pitch < 10 deg), following the editions cited by the Building Code
+// Verification Method B1/VM1: AS/NZS 1170.0, 1170.1, 1170.2:2011, 1170.3 and NZS 1170.5:2004.
+// Based on NZS1170_Load_Methodology.xlsm, extended with per-level gravity, wind and earthquake.
+// Levels are listed bottom to top; the last level is the roof. The ground floor is taken as
+// slab-on-grade and is not a level. Pure functions: numbers in, numbers out.
 
 import {
   CH0, COMPASS, CPE_WINDWARD, CPH_TABLE, KL_ROOF_CORNER, KL_ROOF_EDGE, KL_WALL_EDGE_HIGH,
   KL_WALL_EDGE_LOW, KL_WALL_SMALL, MZCAT_HEIGHTS, MZCAT_TABLE, PSI_TABLE, RETURN_PERIOD_FACTOR,
-  ROOF_ZONES, SEISMIC, SIDE_WALL_ZONES, SNOW, SNOW_REGIONS, STRUCTURE_TYPES, SUBSOIL_CLASSES,
+  IMPOSED_Q, MD_DEFAULTS, ROOF_Q, ROOF_ZONES, SEISMIC, SIDE_WALL_ZONES, SNOW, SNOW_REGIONS, STRUCTURE_TYPES, SUBSOIL_CLASSES,
   TERRAIN_CATEGORIES, WIND_REGIONS, areaReduction, chEsm, leewardCpe, parapetKr, returnPeriods,
-  vrRegionA2011, workingLifeCategory, type Psi, type ReturnPeriods, type SubsoilClass,
+  workingLifeCategory, type Psi, type ReturnPeriods, type SubsoilClass,
 } from './nzsTables.ts';
+import { planProps, type PlanProps, type Point } from './nzsGeometry.ts';
 
 // ---------------------------------------------------------------------------
 // Input
 // ---------------------------------------------------------------------------
 
 export interface DirectionInput {
-  tc: string; md: number; ms: number; hillH: number; lu: number; x: number; upwind: boolean; mlee: number;
+  tc: string; md: number | null; ms: number; hillH: number; lu: number; x: number; upwind: boolean; mlee: number;
 }
 
 export interface WindFactors {
@@ -41,59 +39,32 @@ export interface ComponentInput {
   kl: number; wind: boolean; seismic: boolean; spacing: number | null;
 }
 
-export type Basis = 'Area' | 'Len x Ht' | 'Length' | 'Number' | 'Lump sum';
-
-export interface WeightLineInput {
-  qty: number | null; height: number | null; unit: number | null; trib: number; incl: boolean;
+export interface LevelInput {
+  name: string;
+  /** Storey height below this level (m). */
+  height: number;
+  /** Floor occupancy (ignored on the roof, which uses the roof use). */
+  use: string;
+  /** null = plan outline area / perimeter / overall width. */
+  area: number | null; wallLength: number | null;
+  slabT: number; sdl: number; roofG: number; wallKpa: number; partition: number; other: number;
+  /** Imposed load (kPa); null = AS/NZS 1170.1 value for the use. */
+  q: number | null;
+  /** Overall width facing wind along X / along Y at this level (m); null = plan outline. */
+  widthX: number | null; widthY: number | null;
 }
 
 export interface NzsInput {
-  altitude: number; h: number; L: number; B: number; pitch: number; hn: number | null;
-  il: number; life: number; occupancy: string; roofUse: string;
-  G: number; Q: number; rhoC: number; tPanel: number; hPanel: number; lPanel: number;
-  region: string; mc: number; dirs: DirectionInput[]; factors: WindFactors;
+  altitude: number; vertices: Point[]; levels: LevelInput[]; minLateral: number; pitch: number; hn: number | null;
+  il: number; life: number; roofUse: string;
+  rhoC: number; tPanel: number; hPanel: number; lPanel: number;
+  region: string; dirs: DirectionInput[]; factors: WindFactors;
   wallArea: number; sealed: boolean; cpiPlusOv: number | null; cpiMinusOv: number | null; parapet: number;
   snowRegion: string; ce: number; sgUlsOv: number | null; sgSlsOv: number | null; muOv: number | null;
   subsoil: SubsoilClass; Z: number; dist: number; mu: number; structure: string;
-  t1Ov: number | null; wallHt: number | null;
-  lines: WeightLineInput[]; comps: ComponentInput[];
+  t1Ov: number | null;
+  comps: ComponentInput[];
 }
-
-// The seismic weight schedule (workbook sheet 2, section O). Names, groups, bases and the links to
-// other inputs are fixed; quantities, unit weights, factors and the Y/N flag are inputs.
-export type LinkQty = 'roofArea' | 'wallRest';
-export type LinkUnit = 'G' | 'wall' | 'negWall' | 'psiQ';
-export interface LineDef {
-  name: string; group: LineGroup; basis: Basis; note: string;
-  qty?: LinkQty; unit?: LinkUnit; heightInput?: boolean;
-}
-export type LineGroup = 'Roof' | 'External wall' | 'Internal wall' | 'Equipment' | 'Other' | 'Imposed';
-export const LINE_GROUPS: LineGroup[] = ['Roof', 'External wall', 'Internal wall', 'Equipment', 'Other', 'Imposed'];
-
-export const LINE_DEFS: LineDef[] = [
-  { name: 'Roof cladding, purlins and services', group: 'Roof', basis: 'Area', qty: 'roofArea', unit: 'G', note: 'Roof dead load G (Gravity tab)' },
-  { name: 'Roof structure - rafters, trusses, steel beams', group: 'Roof', basis: 'Area', qty: 'roofArea', note: 'Assumed 0.15 kPa. Set Y once the roof framing is sized' },
-  { name: 'Ceiling lining, battens and insulation', group: 'Roof', basis: 'Area', qty: 'roofArea', note: 'Assumed 0.30 kPa. Set Y if not already in G' },
-  { name: 'Roof-mounted solar (PV) array', group: 'Roof', basis: 'Area', note: 'Enter array plan area (m2). Assumed 0.15 kPa incl. frames and ballast' },
-  { name: 'External wall - precast concrete panels', group: 'External wall', basis: 'Len x Ht', qty: 'wallRest', unit: 'wall', note: 'Length = perimeter less timber and glazing walls' },
-  { name: 'External wall - timber-framed', group: 'External wall', basis: 'Len x Ht', note: 'Enter wall length (m); deducted from the concrete length. Assumed 0.45 kPa' },
-  { name: 'External wall - glazing / curtain wall', group: 'External wall', basis: 'Len x Ht', note: 'Enter wall length (m); deducted from the concrete length. Assumed 0.50 kPa' },
-  { name: 'Less: openings cut from concrete panels', group: 'External wall', basis: 'Area', unit: 'negWall', note: 'Enter total opening area (m2); unit weight is the panel weight, negative' },
-  { name: 'Windows, glazed doors and door leaves in openings', group: 'External wall', basis: 'Area', note: 'Enter glazing + frame area (m2). Assumed 0.40 kPa' },
-  { name: 'Internal partitions - lightweight', group: 'Internal wall', basis: 'Len x Ht', note: 'Enter partition length (m). Assumed 0.35 kPa. Reduce Trib. if they stop below the roof' },
-  { name: 'Internal walls - heavy (blockwork / concrete)', group: 'Internal wall', basis: 'Len x Ht', note: 'Enter wall length (m). Assumed 2.5 kPa (about 190 mm blockwork)' },
-  { name: 'Rooftop plant / HVAC units (each)', group: 'Equipment', basis: 'Number', note: 'Enter number of units. Assumed 5 kN each' },
-  { name: 'Water tanks / hot-water cylinders (full, each)', group: 'Equipment', basis: 'Number', note: 'Enter number. Assumed 3 kN each - use the full operating weight' },
-  { name: 'Ductwork, pipework and distributed services', group: 'Equipment', basis: 'Area', qty: 'roofArea', note: 'Assumed 0.10 kPa. Set Y if services are not already in G or the ceiling line' },
-  { name: 'Fixed machinery / other equipment (each)', group: 'Equipment', basis: 'Number', note: 'Enter number and weight of each item from supplier data' },
-  { name: 'Parapet (roof edge)', group: 'Other', basis: 'Len x Ht', unit: 'wall', heightInput: true, note: 'Enter parapet length (m); height in column Height; weight as concrete panel' },
-  { name: 'Canopy / awning', group: 'Other', basis: 'Area', note: 'Enter plan area (m2). Assumed 0.30 kPa' },
-  { name: 'Fixed fit-out, racking, mezzanine, etc.', group: 'Other', basis: 'Lump sum', note: 'Enter total weight (kN)' },
-  { name: 'Other item 1 (spare)', group: 'Other', basis: 'Lump sum', note: 'Enter weight (kN) and describe here' },
-  { name: 'Other item 2 (spare)', group: 'Other', basis: 'Lump sum', note: 'Enter weight (kN) and describe here' },
-  { name: 'Roof imposed action  psiE.Q.A', group: 'Imposed', basis: 'Area', qty: 'roofArea', unit: 'psiQ', note: 'psiE = 0 for roofs (B1/VM1 2.6.3.1)' },
-  { name: 'Other imposed - storage / floor (psiE.Q.A, kN)', group: 'Imposed', basis: 'Lump sum', note: 'Enter psiE.Q.A (kN), e.g. psiE = 0.6 for storage areas' },
-];
 
 // ---------------------------------------------------------------------------
 // Result
@@ -105,7 +76,7 @@ export interface CriteriaResult {
 }
 
 export interface DirectionResult {
-  name: string; mzcat: number; f: number; l1: number; mh: number; mt: number;
+  name: string; md: number; mzcat: number; f: number; l1: number; mh: number; mt: number;
   vUls: number; vSls: number | null;
 }
 
@@ -148,8 +119,21 @@ export interface LocalRoofRow {
   cpeKl: number; pUls: number; pSls: number | null; note: string;
 }
 
+export interface WindAxis {
+  width: number; depth: number; cpeLee: number; pWindward: number; pLeeward: number;
+  force: number; forceSls: number | null; shear: number; moment: number;
+}
+
+export interface WindLevel {
+  name: string; z: number; trib: number; mzcat: number; v: number; q: number; x: WindAxis; y: WindAxis;
+}
+
+/** Base totals for wind along one axis. */
+export interface WindTotals { shear: number; shearSls: number | null; moment: number }
+
 export interface WindResult {
-  region: string; vrUls: number; vrSls: number | null; vrUlsRegionA2011: number;
+  region: string; vrUls: number; vrSls: number | null;
+  levels: WindLevel[]; x: WindTotals; y: WindTotals; roofUpliftKn: number;
   heightUsed: number; dirs: DirectionResult[];
   vdesUls: number; vdesSls: number | null; qUls: number; qSls: number | null;
   cases: [WindCase, WindCase];
@@ -165,7 +149,7 @@ export interface WindResult {
 export interface SnowResult {
   region: string; kpUls: number; kpSls: number; applicability: string;
   sgUlsRaw: number; sgUls: number; sgSls: number; mu: number; ce: number;
-  sUls: number; sSls: number; loadCases: string; concentrated: number;
+  sUls: number; sSls: number; totalUls: number; totalSls: number; loadCases: string; concentrated: number;
   lineLoads: { name: string; spacing: number; areaUls: number; lineUls: number; lineSls: number }[];
 }
 
@@ -174,8 +158,9 @@ export interface SeismicColumn {
   cd: number; cdMin: number; cdDesign: number;
 }
 
-export interface SeismicLineResult {
-  qty: number; height: number | null; unit: number; weight: number;
+export interface SeismicLevel {
+  name: string; z: number; G: number; psiE: number; Q: number; W: number;
+  force: number; shear: number; moment: number; torsionX: number; torsionY: number;
 }
 
 export interface PartResult {
@@ -189,22 +174,35 @@ export interface SeismicResult {
   kt: number; t1Approx: number; t1: number; tForKmu: number;
   uls: SeismicColumn; sls: SeismicColumn | null;
   groups: { group: string; weight: number; share: number }[];
-  lines: SeismicLineResult[];
-  wt: number; vUls: number; vSls: number | null; ft: number; f1: number;
-  eccPerpL: number; eccPerpB: number; driftUls: number; driftSls: number;
-  governing: 'EARTHQUAKE' | 'WIND'; windForce: number; scheduleCheck: string;
+  levels: SeismicLevel[];
+  baseMoment: number; wt: number; vUls: number; vSls: number | null; ft: number;
+  eccX: number; eccY: number; driftUls: number; driftSls: number;
+  governing: 'EARTHQUAKE' | 'WIND'; windForce: number;
   spectrum: { t: number; ch: number; c: number; cd: number }[];
   c0: number; parts: PartResult[];
 }
 
+export interface GravityLevel {
+  name: string; isRoof: boolean; use: string; z: number; area: number; wallLength: number; trib: number;
+  slabKpa: number; q: number; psiE: number;
+  slab: number; roof: number; sdl: number; wall: number; partition: number; other: number;
+  G: number; Q: number; uls: number; seismic: number;
+  /** Totals of this level and all levels above (kN). */
+  cumG: number; cumQ: number; cumUls: number;
+}
+
 export interface GravityResult {
   wallWeight: number; panelArea: number; roofArea: number; perimeter: number;
+  levels: GravityLevel[]; floorArea: number; totalG: number; totalQ: number;
+  /** Lower half of the ground-storey external walls, carried straight to the ground (kN). */
+  groundWall: number;
+  roofGkpa: number; roofQkpa: number;
   rows: { name: string; surface: string; area: number; weightKpa: number; weight: number; spacing: number | null;
     lineG: number | null; lineQ: number | null }[];
 }
 
 export interface ComboResult {
-  psiFloor: Psi; psiRoof: Psi;
+  floorUse: string; psiFloor: Psi; psiRoof: Psi;
   roof: { label: string; value: number; note?: string }[];
   roofDown: number; roofUplift: number; roofUpliftFixing: number;
   panel: { name: string; wind: number; windIn: number; eq: number; governing: number; by: string };
@@ -212,7 +210,13 @@ export interface ComboResult {
 
 export interface CheckRow { text: string; result: string; ok: boolean; comment: string }
 
+export interface LateralRow {
+  name: string; windX: number; windY: number; eq: number; minimum: number; governingX: string; governingY: string;
+}
+
 export interface NzsResult {
+  lateral: LateralRow[];
+  plan: PlanProps; h: number; L: number; B: number;
   hn: number; criteria: CriteriaResult;
   gravity: GravityResult; wind: WindResult; snow: SnowResult; seismic: SeismicResult;
   combos: ComboResult; checks: CheckRow[];
@@ -235,7 +239,7 @@ function vrFor(region: (typeof WIND_REGIONS)[number], r: number | null): number 
   if (r === null) return null;
   if (r === 500) return region.v500;
   if (r === 25) return region.v25;
-  return region.a - region.b * r ** -0.1;
+  return region.a - region.b * r ** -region.k;
 }
 
 function interpolateTable(table: [number, number][], x: number): number {
@@ -280,8 +284,19 @@ function cdColumn(
 // ---------------------------------------------------------------------------
 
 export function computeLoads(inp: NzsInput): NzsResult | NzsError {
-  const { h, L, B } = inp;
-  if (!(h > 0) || !(L > 0) || !(B > 0)) return { error: 'Enter positive values for h, L and B (Site & criteria tab).' };
+  const plan = planProps(inp.vertices);
+  if (typeof plan === 'string') return { error: plan };
+  if (!inp.levels.length) return { error: 'Add at least one level (Site & criteria tab).' };
+  if (inp.levels.some((l) => !(l.height > 0))) return { error: 'Every level needs a storey height above zero.' };
+  if (inp.levels.some((l) => [l.area, l.widthX, l.widthY].some((v) => v !== null && !(v > 0)))) {
+    return { error: 'Level area and width overrides must be above zero (or blank).' };
+  }
+  let z = 0;
+  const elev = inp.levels.map((l) => (z += l.height));
+  const h = z;
+  // The wind tables take an equivalent rectangle: the overall dimensions of the outline.
+  const L = Math.max(plan.dx, plan.dy);
+  const B = Math.min(plan.dx, plan.dy);
   if (![1, 2, 3, 4].includes(inp.il)) return { error: 'Importance level must be 1, 2, 3 or 4.' };
   if (!(inp.life > 0)) return { error: 'Enter a design working life above zero.' };
 
@@ -295,12 +310,16 @@ export function computeLoads(inp: NzsInput): NzsResult | NzsError {
   if (!SUBSOIL_CLASSES.includes(inp.subsoil)) return { error: 'Select a subsoil class.' };
 
   const hn = inp.hn ?? h;
-  const roofArea = L * B;
-  const perimeter = 2 * (L + B);
+  const roofArea = inp.levels[inp.levels.length - 1].area ?? plan.area;
+  const perimeter = plan.perimeter;
   const wallW = panelWeight(inp.tPanel, inp.rhoC);
   const panelArea = inp.lPanel * inp.hPanel;
   const fac = inp.factors;
-  const psiFloor = PSI_TABLE[inp.occupancy] ?? PSI_TABLE.Offices;
+  const floorUses = inp.levels.slice(0, -1).map((l) => l.use);
+  // Combination factors shown for the most demanding floor use in the building.
+  const floorUse = floorUses.reduce(
+    (a, u) => ((PSI_TABLE[u]?.psiC ?? 0) > (PSI_TABLE[a]?.psiC ?? 0) ? u : a), floorUses[0] ?? 'Offices');
+  const psiFloor = PSI_TABLE[floorUse] ?? PSI_TABLE.Offices;
   const psiRoof = PSI_TABLE[inp.roofUse] ?? PSI_TABLE['All other roofs'];
 
   const criteria: CriteriaResult = {
@@ -313,31 +332,38 @@ export function computeLoads(inp: NzsInput): NzsResult | NzsError {
   const vrSls = vrFor(region, rp.sls1);
 
   const zH = clamp(h, 3, 200);
-  let idx = 0;
-  MZCAT_HEIGHTS.forEach((hh, i) => { if (hh <= zH) idx = i; });
-  const next = Math.min(idx + 1, MZCAT_HEIGHTS.length - 1);
-  const frac = next === idx ? 0 : (zH - MZCAT_HEIGHTS[idx]) / (MZCAT_HEIGHTS[next] - MZCAT_HEIGHTS[idx]);
 
-  const dirs: DirectionResult[] = inp.dirs.map((d, i) => {
-    const col = Math.max(0, TERRAIN_CATEGORIES.indexOf(d.tc as (typeof TERRAIN_CATEGORIES)[number]));
-    const mz = MZCAT_TABLE[idx][col] + frac * (MZCAT_TABLE[next][col] - MZCAT_TABLE[idx][col]);
+  const mzAt = (height: number, tc: string) => {
+    const col = Math.max(0, TERRAIN_CATEGORIES.indexOf(tc as (typeof TERRAIN_CATEGORIES)[number]));
+    const zz = clamp(height, 3, 200);
+    let i = 0;
+    MZCAT_HEIGHTS.forEach((hh, k) => { if (hh <= zz) i = k; });
+    const j = Math.min(i + 1, MZCAT_HEIGHTS.length - 1);
+    const t = j === i ? 0 : (zz - MZCAT_HEIGHTS[i]) / (MZCAT_HEIGHTS[j] - MZCAT_HEIGHTS[i]);
+    return MZCAT_TABLE[i][col] + t * (MZCAT_TABLE[j][col] - MZCAT_TABLE[i][col]);
+  };
+  const mdDefault = MD_DEFAULTS[region.id];
+  const dirAt = (d: DirectionInput, i: number, height: number): DirectionResult => {
+    const mz = mzAt(height, d.tc);
+    const md = d.md ?? mdDefault[i];
     const f = d.lu > 0 ? d.hillH / (2 * d.lu) : 0;
     const l1 = Math.max(0.36 * d.lu, 0.4 * d.hillH);
     const l2 = (d.upwind ? 4 : 10) * l1;
     let mh = 1;
     if (!(d.hillH <= 0 || l2 <= 0 || f < 0.05)) {
       mh = f <= 0.45
-        ? 1 + (d.hillH / (3.5 * (h + l1))) * Math.max(0, 1 - Math.abs(d.x) / l2)
+        ? 1 + (d.hillH / (3.5 * (height + l1))) * Math.max(0, 1 - Math.abs(d.x) / l2)
         : 1 + 0.71 * Math.max(0, 1 - Math.abs(d.x) / l2);
     }
     const mt = mh * d.mlee * (inp.altitude > 500 ? 1 + 0.00015 * inp.altitude : 1);
     const k = mz * d.ms * mt;
     return {
-      name: COMPASS[i], mzcat: mz, f, l1, mh, mt,
-      vUls: vrUls * inp.mc * d.md * k,
-      vSls: vrSls === null ? null : vrSls * inp.mc * d.md * k,
+      name: COMPASS[i], md, mzcat: mz, f, l1, mh, mt,
+      vUls: vrUls * md * k,
+      vSls: vrSls === null ? null : vrSls * md * k,
     };
-  });
+  };
+  const dirs: DirectionResult[] = inp.dirs.map((d, i) => dirAt(d, i, h));
 
   const vdesUls = Math.max(...dirs.map((d) => d.vUls));
   const vdesSls = vrSls === null ? null : Math.max(...dirs.map((d) => d.vSls as number));
@@ -351,7 +377,7 @@ export function computeLoads(inp: NzsInput): NzsResult | NzsError {
     const t = clamp((hOverD - 0.5) / 0.5, 0, 1);
 
     const wallRow = (name: string, zone: string, cpe: number, area: number): WallRow => {
-      const ka = areaReduction(area);
+      const ka = name === 'Side wall' ? areaReduction(area) : 1;
       const cshp = cpe * ka * fac.kceWalls * 1 * fac.kp;
       return { name, zone, cpe, area, ka, kce: fac.kceWalls, kl: 1, cshp, pUls: qUls * cshp * fac.cdyn, pSls: press(qSls, cshp) };
     };
@@ -386,8 +412,8 @@ export function computeLoads(inp: NzsInput): NzsResult | NzsError {
     };
   };
 
-  const case1 = windCase('Case 1 - wind normal to the long wall (b = L, d = B)', L, B);
-  const case2 = windCase('Case 2 - wind normal to the short wall (b = B, d = L)', B, L);
+  const case1 = windCase('Case 1 - wind normal to the long side (b = L, d = B)', L, B);
+  const case2 = windCase('Case 2 - wind normal to the short side (b = B, d = L)', B, L);
   const bothCases = [case1, case2];
 
   const forceUls = Math.max(case1.forceUls, case2.forceUls);
@@ -420,10 +446,11 @@ export function computeLoads(inp: NzsInput): NzsResult | NzsError {
     const area = c.area ?? (c === inp.comps[0] ? panelArea : 0);
     const ka = areaReduction(area);
     const wall = c.surface === 'Wall';
+    const kaIn = wall ? 1 : ka;
     const cpOut = wall ? sideCpe : roofSuction;
     const cpIn = wall ? CPE_WINDWARD : roofPressure;
     const cshpOut = cpOut * ka * c.kl * fac.kceComp * fac.kp - fac.cpiPlus * fac.kci;
-    const cshpIn = cpIn * ka * c.kl * fac.kceComp * fac.kp - fac.cpiMinus * fac.kci;
+    const cshpIn = cpIn * kaIn * c.kl * fac.kceComp * fac.kp - fac.cpiMinus * fac.kci;
     const on = c.wind;
     return {
       name: c.name, surface: c.surface, wind: on, area, ka, kl: c.kl, cpOut, cpIn, cshpOut, cshpIn,
@@ -433,9 +460,9 @@ export function computeLoads(inp: NzsInput): NzsResult | NzsError {
   });
 
   // Wall cladding (4A section C)
-  const kaWall = areaReduction(inp.wallArea);
+  const kaSide = areaReduction(inp.wallArea);
   // The two local-zone rows are for areas of at most 0.25a2, so they use Ka = 1.
-  const clad = (name: string, cpe: number, kl: number, basis: string, ka = kaWall): CladdingRow => {
+  const clad = (name: string, cpe: number, kl: number, basis: string, ka = 1): CladdingRow => {
     const cpeKl = cpe < 0 ? Math.max(-3, cpe * kl) : cpe * kl;
     const ext = cpeKl * ka * fac.kceComp * fac.kp;
     const net = (cpi: number) => ext - cpi * fac.kci;
@@ -451,7 +478,7 @@ export function computeLoads(inp: NzsInput): NzsResult | NzsError {
     clad('Windward wall - general', CPE_WINDWARD, 1, 'Table 5.2(A)'),
     clad('Windward wall - small areas (WA1, A <= 0.25a2)', CPE_WINDWARD, KL_WALL_SMALL, 'Table 5.6 WA1', 1),
     clad('Leeward wall (governing of both directions)', leewardGov, 1, 'Table 5.2(B)'),
-    ...SIDE_WALL_ZONES.map((z) => clad(`Side wall ${z.name}`, z.cpe, 1, 'Table 5.2(C)')),
+    ...SIDE_WALL_ZONES.map((z) => clad(`Side wall ${z.name}`, z.cpe, 1, 'Table 5.2(C)', kaSide)),
     clad('Side wall near windward edge - local (A <= 0.25a2)', sideCpe, ratio < 1 ? KL_WALL_EDGE_LOW : KL_WALL_EDGE_HIGH, 'Table 5.6 local zone', 1),
   ];
   const cladOut = Math.min(...cladding.flatMap((r) => [r.netUlsPlus, r.netUlsMinus]));
@@ -487,38 +514,121 @@ export function computeLoads(inp: NzsInput): NzsResult | NzsError {
     roofLocal('Roof corner RC1 (A <= 0.25a2, within a of two edges)', 0.25 * aRoof ** 2, KL_ROOF_CORNER, false, 'Kl 3.0, flat roofs only (no Kr)'),
   ];
 
+  // ---- Wind: storey forces -------------------------------------------------------
+  // Windward wall follows q(z) at each level; leeward suction is taken at roof height.
+  const n = inp.levels.length;
+  const roofWidth = (l: LevelInput) => ({ x: l.widthX ?? plan.dy, y: l.widthY ?? plan.dx });
+  const windLevels: WindLevel[] = inp.levels.map((l, i) => {
+    const zi = elev[i];
+    const trib = l.height / 2 + (i < n - 1 ? inp.levels[i + 1].height / 2 : inp.parapet);
+    const at = inp.dirs.map((d, k) => dirAt(d, k, zi));
+    const v = Math.max(...at.map((a) => a.vUls));
+    const q = (0.5 * fac.rho * v ** 2) / 1000;
+    const mz = Math.max(...at.map((a) => a.mzcat));
+    const vS = vrSls === null ? null : Math.max(...at.map((a) => a.vSls as number));
+    const qS = vS === null ? null : (0.5 * fac.rho * vS ** 2) / 1000;
+    const k = fac.kceWalls * fac.kp * fac.cdyn;
+    const axis = (width: number, depth: number): WindAxis => {
+      const cpeLee = leewardCpe(depth / width);
+      const pWindward = q * CPE_WINDWARD * k;
+      const pLeeward = qUls * cpeLee * k;
+      return {
+        width, depth, cpeLee, pWindward, pLeeward,
+        force: (pWindward - pLeeward) * width * trib,
+        forceSls: qS === null || qSls === null ? null : (qS * CPE_WINDWARD - qSls * cpeLee) * k * width * trib,
+        shear: 0, moment: 0,
+      };
+    };
+    const w = roofWidth(l);
+    return { name: l.name, z: zi, trib, mzcat: mz, v, q, x: axis(w.x, w.y), y: axis(w.y, w.x) };
+  });
+  const totals = (key: 'x' | 'y'): WindTotals => {
+    let shear = 0;
+    let moment = 0;
+    for (let i = n - 1; i >= 0; i--) {
+      const a = windLevels[i][key];
+      shear += a.force;
+      moment += a.force * windLevels[i].z;
+      a.shear = shear;
+      a.moment = windLevels.slice(i).reduce((s, lv) => s + lv[key].force * (lv.z - (elev[i] - inp.levels[i].height)), 0);
+    }
+    const shearSls = windLevels.some((lv) => lv[key].forceSls === null)
+      ? null : windLevels.reduce((s, lv) => s + (lv[key].forceSls as number), 0);
+    return { shear, shearSls, moment };
+  };
+  const windX = totals('x');
+  const windY = totals('y');
+  const baseWind = Math.max(windX.shear, windY.shear);
+
   const wind: WindResult = {
-    region: region.id, vrUls, vrSls, vrUlsRegionA2011: vrRegionA2011(rp.wind), heightUsed: zH, dirs,
+    levels: windLevels, x: windX, y: windY, roofUpliftKn: upliftUls * roofArea,
+    region: region.id, vrUls, vrSls, heightUsed: zH, dirs,
     vdesUls, vdesSls, qUls, qSls, cases: [case1, case2], forceUls, forceSls, upliftUls, downUls,
     aWall, aRoof, envelope, roofSuction, roofPressure, leewardGov, components, cladding, interior,
     localRoof, cladOut, cladIn,
   };
 
   // ---- Gravity -----------------------------------------------------------------
+  const gLevels: GravityLevel[] = inp.levels.map((l, i) => {
+    const isRoof = i === n - 1;
+    const use = isRoof ? inp.roofUse : l.use;
+    const area = l.area ?? plan.area;
+    const wallLength = l.wallLength ?? plan.perimeter;
+    const trib = l.height / 2 + (isRoof ? inp.parapet : inp.levels[i + 1].height / 2);
+    const slabKpa = panelWeight(l.slabT, inp.rhoC);
+    const q = l.q ?? (isRoof ? ROOF_Q[inp.roofUse] ?? 0.25 : IMPOSED_Q[l.use] ?? 3);
+    const psiE = isRoof ? SEISMIC.psiERoof : (PSI_TABLE[l.use] ?? PSI_TABLE.Offices).psiE;
+    const slab = slabKpa * area;
+    const roof = (isRoof ? l.roofG : 0) * area;
+    const sdl = l.sdl * area;
+    const wall = l.wallKpa * wallLength * trib;
+    const partition = (isRoof ? 0 : l.partition) * area;
+    const G = slab + roof + sdl + wall + partition + l.other;
+    const Q = q * area;
+    return {
+      name: l.name, isRoof, use, z: elev[i], area, wallLength, trib, slabKpa, q, psiE,
+      slab, roof, sdl, wall, partition, other: l.other, G, Q,
+      uls: Math.max(1.35 * G, 1.2 * G + 1.5 * Q), seismic: G + psiE * Q, cumG: 0, cumQ: 0, cumUls: 0,
+    };
+  });
+  let cumG = 0;
+  let cumQ = 0;
+  for (let i = n - 1; i >= 0; i--) {
+    cumG += gLevels[i].G;
+    cumQ += gLevels[i].Q;
+    Object.assign(gLevels[i], { cumG, cumQ, cumUls: Math.max(1.35 * cumG, 1.2 * cumG + 1.5 * cumQ) });
+  }
+  const top = gLevels[n - 1];
+  // Roof dead load per m2: roof build-up, any roof slab and services (walls are kept separate).
+  const G = top.slabKpa + inp.levels[n - 1].roofG + inp.levels[n - 1].sdl;
+  const Q = top.q;
+
   const gravity: GravityResult = {
     wallWeight: wallW, panelArea, roofArea, perimeter,
+    levels: gLevels, floorArea: gLevels.slice(0, -1).reduce((s, l) => s + l.area, 0),
+    totalG: cumG, totalQ: cumQ,
+    groundWall: inp.levels[0].wallKpa * (inp.levels[0].wallLength ?? plan.perimeter) * (inp.levels[0].height / 2),
+    roofGkpa: G, roofQkpa: Q,
     rows: inp.comps.map((c, i) => {
       const area = c.area ?? (i === 0 ? panelArea : 0);
       const w = c.weight ?? (i < 2 ? wallW : 0);
       return {
         name: c.name, surface: c.surface, area, weightKpa: w, weight: area * w, spacing: c.spacing,
         lineG: c.spacing === null ? null : w * c.spacing,
-        lineQ: c.spacing === null || c.surface !== 'Roof' ? null : inp.Q * c.spacing,
+        lineQ: c.spacing === null || c.surface !== 'Roof' ? null : Q * c.spacing,
       };
     }),
   };
 
   // ---- Snow --------------------------------------------------------------------
-  const snow = computeSnow(inp, rp);
+  const snow = computeSnow(inp, rp, roofArea);
 
   // ---- Seismic -----------------------------------------------------------------
   const seismic = computeSeismic(inp, {
-    rp, hn, roofArea, perimeter, wallW, panelArea, forceUls, psiRoofE: SEISMIC.psiERoof, parts: inp.comps,
+    rp, hn, wallW, panelArea, forceUls: baseWind, levels: gLevels, plan, parts: inp.comps,
   });
 
   // ---- Combinations (AS/NZS 1170.0 Cl 4.2) ----------------------------------------
-  const G = inp.G;
-  const Q = inp.Q;
   const roofItems = [
     { label: '1.35G', value: 1.35 * G },
     { label: '1.2G + 1.5Q', value: 1.2 * G + 1.5 * Q },
@@ -540,7 +650,7 @@ export function computeLoads(inp: NzsInput): NzsResult | NzsError {
   const panelGov = Math.max(windOut, windIn, eqP);
 
   const combos: ComboResult = {
-    psiFloor, psiRoof,
+    floorUse, psiFloor, psiRoof,
     roof: [...roofItems],
     roofDown, roofUplift, roofUpliftFixing,
     panel: {
@@ -549,10 +659,26 @@ export function computeLoads(inp: NzsInput): NzsResult | NzsError {
     },
   };
 
+  // ---- Storey lateral forces, ULS ------------------------------------------------
+  // Minimum lateral resistance (AS/NZS 1170.0 Cl 6.2.2) acts at every level on G + psi_c.Q.
+  const lateral: LateralRow[] = gLevels.map((l, i) => {
+    const psiC = (l.isRoof ? psiRoof : PSI_TABLE[l.use] ?? psiFloor).psiC;
+    const minimum = (inp.minLateral / 100) * (l.G + psiC * l.Q);
+    const eq = seismic.levels[i].force;
+    const wx = windLevels[i].x.force;
+    const wy = windLevels[i].y.force;
+    const gov = (wf: number) => (eq >= wf && eq >= minimum ? 'EARTHQUAKE' : wf >= minimum ? 'WIND' : 'MINIMUM');
+    return { name: l.name, windX: wx, windY: wy, eq, minimum, governingX: gov(wx), governingY: gov(wy) };
+  });
+
   // ---- Model validity checks (Master Summary section H) ---------------------------
   const hdMax = Math.max(case1.hOverD, case2.hOverD);
   const snowKpOk = rp.snow === 150 && (rp.sls1 === 25 || rp.sls1 === null);
+  const rectangularity = plan.area / (plan.dx * plan.dy);
+  const esm = h < 10 || seismic.t1 <= 0.4 ? 'OK' : seismic.t1 < 2 ? 'REGULAR ONLY' : 'CHECK';
   const checks: CheckRow[] = [
+    { text: 'Plan close to a rectangle (area / bounding box >= 0.9)', ok: rectangularity >= 0.9, result: rectangularity >= 0.9 ? 'OK' : 'CHECK', comment: 'AS/NZS 1170.2 Section 5 coefficients are for rectangular enclosed buildings; the overall X and Y dimensions are used' },
+    { text: 'Equivalent static method permitted (NZS 1170.5 Cl 6.1.2)', ok: esm === 'OK', result: esm, comment: 'Permitted if h < 10 m, T1 <= 0.4 s, or T1 < 2 s and the structure is regular (Cl 4.5); otherwise use modal analysis' },
     { text: 'Roof pitch < 10 deg (Cp,e tables used)', ok: inp.pitch < 10, result: inp.pitch < 10 ? 'OK' : 'CHECK', comment: 'Pitch >= 10 deg: use Tables 5.2(B), 5.3(A)/(B) directly' },
     { text: 'Building height <= 25 m (Ms table, Cdyn = 1.0)', ok: h <= 25, result: h <= 25 ? 'OK' : 'CHECK', comment: 'Taller: dynamic response / Ms limits' },
     { text: 'h/d <= 0.5 in both wind cases (no interpolation)', ok: hdMax <= 0.5, result: hdMax <= 0.5 ? 'OK' : hdMax <= 1 ? 'INTERPOLATED' : 'CHECK', comment: 'Roof Cp,e interpolated between h/d = 0.5 and 1.0; confirm values above 1.0' },
@@ -560,17 +686,17 @@ export function computeLoads(inp: NzsInput): NzsResult | NzsError {
     { text: 'Z.Ru <= 0.7', ok: inp.Z * seismic.ru <= SEISMIC.maxZR, result: inp.Z * seismic.ru <= SEISMIC.maxZR ? 'OK' : 'CAPPED', comment: 'Cap applied automatically' },
     { text: 'Snow region applicability', ok: snow.region === 'None' || snow.applicability.startsWith('Yes'), result: snow.applicability, comment: 'See Snow tab' },
     { text: 'Snow kp tabulated for the selected APoE', ok: snowKpOk, result: snowKpOk ? 'OK' : 'NOT TABULATED', comment: 'Only 1/150 (ULS) and 1/25 (SLS1) are tabulated; otherwise enter sg by hand' },
-    { text: 'Wind edition accepted by the BCA', ok: false, result: 'VERIFY', comment: 'B1/VM1 2nd ed. cites AS/NZS 1170.2:2011 (regions A6/A7/W). This tool uses the 2021 regions NZ1-NZ4' },
+    { text: 'Wind edition cited by B1/VM1 2nd ed.', ok: true, result: 'OK', comment: 'AS/NZS 1170.2:2011 with Amendments 1-5, regions A6, A7 and W' },
   ];
 
-  return { hn, criteria, gravity, wind, snow, seismic, combos, checks };
+  return { lateral, plan, h, L, B, hn, criteria, gravity, wind, snow, seismic, combos, checks };
 }
 
 // ---------------------------------------------------------------------------
 // Snow
 // ---------------------------------------------------------------------------
 
-function computeSnow(inp: NzsInput, rp: ReturnPeriods): SnowResult {
+function computeSnow(inp: NzsInput, rp: ReturnPeriods, roofArea: number): SnowResult {
   const kpUls = rp.snow === 150 ? SNOW.kpUls150 : 0;
   const kpSls = rp.sls1 === 25 ? SNOW.kpSls25 : 0;
   const reg = SNOW_REGIONS.find((r) => r.id === inp.snowRegion);
@@ -595,7 +721,7 @@ function computeSnow(inp: NzsInput, rp: ReturnPeriods): SnowResult {
   const sSls = mu * inp.ce * sgSls;
 
   return {
-    region: inp.snowRegion, kpUls, kpSls, applicability, sgUlsRaw, sgUls, sgSls, mu, ce: inp.ce, sUls, sSls,
+    region: inp.snowRegion, kpUls, kpSls, applicability, sgUlsRaw, sgUls, sgSls, mu, ce: inp.ce, sUls, sSls, totalUls: sUls * roofArea, totalSls: sSls * roofArea,
     loadCases: sgUls < SNOW.balancedOnlyBelow ? 'Balanced distributed load only' : 'Balanced + unbalanced / drift cases (Sections 6-7)',
     concentrated: 1.1,
     lineLoads: inp.comps
@@ -612,8 +738,8 @@ function computeSnow(inp: NzsInput, rp: ReturnPeriods): SnowResult {
 // ---------------------------------------------------------------------------
 
 interface SeismicCtx {
-  rp: ReturnPeriods; hn: number; roofArea: number; perimeter: number; wallW: number; panelArea: number;
-  forceUls: number; psiRoofE: number; parts: ComponentInput[];
+  rp: ReturnPeriods; hn: number; wallW: number; panelArea: number;
+  forceUls: number; levels: GravityLevel[]; plan: PlanProps; parts: ComponentInput[];
 }
 
 function computeSeismic(inp: NzsInput, ctx: SeismicCtx): SeismicResult {
@@ -634,34 +760,33 @@ function computeSeismic(inp: NzsInput, ctx: SeismicCtx): SeismicResult {
   const uls = cdColumn(cls, z, ru, inp.mu, spUls(inp.mu), t1, inp.dist, tK);
   const sls = rs === null ? null : cdColumn(cls, z, rs, Math.min(inp.mu, 1.25), SEISMIC.spSls, t1, inp.dist, tK);
 
-  // Seismic weight schedule
-  const wallRest = ctx.perimeter - (inp.lines[5]?.qty ?? 0) - (inp.lines[6]?.qty ?? 0);
-  const wallHt = inp.wallHt ?? inp.h;
-  const psiQ = ctx.psiRoofE * inp.Q;
-  const lines: SeismicLineResult[] = LINE_DEFS.map((def, i) => {
-    const li = inp.lines[i];
-    const qty = li.qty ?? (def.qty === 'roofArea' ? ctx.roofArea : def.qty === 'wallRest' ? wallRest : 0);
-    const unitDefault = def.unit === 'G' ? inp.G : def.unit === 'wall' ? ctx.wallW
-      : def.unit === 'negWall' ? -ctx.wallW : def.unit === 'psiQ' ? psiQ : 0;
-    const unit = li.unit ?? unitDefault;
-    const height = def.basis === 'Len x Ht' ? (li.height ?? wallHt) : null;
-    let weight = 0;
-    if (li.incl) {
-      if (def.basis === 'Area' || def.basis === 'Length' || def.basis === 'Number') weight = qty * unit * li.trib;
-      else if (def.basis === 'Len x Ht') weight = qty * (height as number) * unit * li.trib;
-      else weight = qty * li.trib;
-    }
-    return { qty, height, unit, weight };
-  });
-
-  const groupSum = (g: string) => lines.reduce((s, l, i) => s + (LINE_DEFS[i].group === g ? l.weight : 0), 0);
-  const wt = lines.reduce((s, l) => s + l.weight, 0);
-  const groups = LINE_GROUPS.map((g) => ({ group: g, weight: groupSum(g), share: wt === 0 ? 0 : groupSum(g) / wt }));
-  const scheduleCheck = wallRest < 0 ? 'CHECK: wall lengths exceed the perimeter' : 'OK';
+  const sum = (fn: (l: GravityLevel) => number) => ctx.levels.reduce((s, l) => s + fn(l), 0);
+  const wt = sum((l) => l.seismic);
+  const groups = ([
+    ['Slabs', sum((l) => l.slab)], ['Roof', sum((l) => l.roof)], ['Finishes / services', sum((l) => l.sdl)],
+    ['External walls', sum((l) => l.wall)], ['Internal walls', sum((l) => l.partition)], ['Other', sum((l) => l.other)],
+    ['Imposed psiE.Q', sum((l) => l.psiE * l.Q)],
+  ] as [string, number][]).map(([group, weight]) => ({ group, weight, share: wt === 0 ? 0 : weight / wt }));
 
   const vUls = uls.cdDesign * wt;
   const vSls = sls === null ? null : sls.cdDesign * wt;
-  const ft = t1 > 0.4 ? 0.08 * vUls : 0;
+  // NZS 1170.5 Cl 6.2.1.3: Fi = Ft + 0.92 V Wi.hi / sum(W.h), Ft = 0.08 V at the top level only.
+  const ft = 0.08 * vUls;
+  const sumWh = sum((l) => l.seismic * l.z);
+  const n = ctx.levels.length;
+  const forces = ctx.levels.map((l, i) => (sumWh > 0 ? (0.92 * vUls * l.seismic * l.z) / sumWh : 0) + (i === n - 1 ? ft : 0));
+  const eccX = 0.1 * ctx.plan.dx;
+  const eccY = 0.1 * ctx.plan.dy;
+  const seismicLevels: SeismicLevel[] = ctx.levels.map((l, i) => {
+    const base = i === 0 ? 0 : ctx.levels[i - 1].z;
+    return {
+      name: l.name, z: l.z, G: l.G, psiE: l.psiE, Q: l.Q, W: l.seismic, force: forces[i],
+      shear: forces.slice(i).reduce((s, v) => s + v, 0),
+      moment: forces.slice(i).reduce((s, v, k) => s + v * (ctx.levels[i + k].z - base), 0),
+      // Force along X is offset in Y, and force along Y is offset in X.
+      torsionX: forces[i] * eccY, torsionY: forces[i] * eccX,
+    };
+  });
 
   // Design spectrum, ULS (sheet 6 section G)
   const spectrum = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.5, 2, 2.5, 3].map((t) => {
@@ -691,9 +816,9 @@ function computeSeismic(inp: NzsInput, ctx: SeismicCtx): SeismicResult {
   });
 
   return {
-    ru, rs, subsoil: cls, z, ch0, zRu, zRs, kt, t1Approx, t1, tForKmu: tK, uls, sls, groups, lines, wt, vUls, vSls, ft,
-    f1: vUls, eccPerpL: 0.1 * inp.B, eccPerpB: 0.1 * inp.L,
-    driftUls: SEISMIC.driftUls * inp.h * 1000, driftSls: SEISMIC.driftSls * inp.h * 1000,
-    governing: vUls >= ctx.forceUls ? 'EARTHQUAKE' : 'WIND', windForce: ctx.forceUls, scheduleCheck, spectrum, c0, parts,
+    ru, rs, subsoil: cls, z, ch0, zRu, zRs, kt, t1Approx, t1, tForKmu: tK, uls, sls, groups, levels: seismicLevels, baseMoment: seismicLevels[0].moment, wt, vUls, vSls, ft, eccX, eccY,
+    driftUls: SEISMIC.driftUls * Math.max(...inp.levels.map((l) => l.height)) * 1000,
+    driftSls: SEISMIC.driftSls * Math.max(...inp.levels.map((l) => l.height)) * 1000,
+    governing: vUls >= ctx.forceUls ? 'EARTHQUAKE' : 'WIND', windForce: ctx.forceUls, spectrum, c0, parts,
   };
 }

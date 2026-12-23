@@ -42,42 +42,45 @@ export const workingLifeCategory = (years: number): WorkingLife =>
 export const returnPeriods = (life: WorkingLife, il: number): ReturnPeriods | null =>
   TABLE_3_3[life][il as Il] ?? null;
 
-// ---- R2  AS/NZS 1170.2:2021 Table 3.1(B) regional wind speeds, New Zealand ----
+// ---- R2  AS/NZS 1170.2:2011 Table 3.1 regional wind speeds, New Zealand (cited by B1/VM1) ------
 
 export interface WindRegion {
   id: string; v25: number; v500: number;
-  /** VR = a - b * R^-0.1 for other recurrence intervals. */
-  a: number; b: number;
+  /** VR = a - b * R^-k for other recurrence intervals. */
+  a: number; b: number; k: number;
 }
 
 export const WIND_REGIONS: WindRegion[] = [
-  { id: 'NZ1', v25: 39, v500: 45, a: 62.178055091922374, b: 31.979450105307443 },
-  { id: 'NZ2', v25: 39, v500: 45, a: 62.178055091922374, b: 31.979450105307443 },
-  { id: 'NZ3', v25: 46, v500: 53, a: 73.04106427390943, b: 37.309358456192015 },
-  { id: 'NZ4', v25: 45, v500: 50, a: 64.31504590993531, b: 26.64954175442287 },
+  { id: 'A6', v25: 37, v500: 45, a: 67, b: 41, k: 0.1 },
+  { id: 'A7', v25: 37, v500: 45, a: 67, b: 41, k: 0.1 },
+  { id: 'W', v25: 43, v500: 51, a: 104, b: 70, k: 0.045 },
 ];
 
-/** AS/NZS 1170.2:2011 Region A cross-check: 67 - 41 R^-0.1 (the edition cited by B1/VM1). */
-export const vrRegionA2011 = (r: number) => 67 - 41 * r ** -0.1;
+/** Table 3.2 direction multipliers Md, order N, NE, E, SE, S, SW, W, NW. */
+export const MD_DEFAULTS: Record<string, number[]> = {
+  A6: [0.85, 0.95, 1, 0.95, 0.85, 0.95, 1, 0.95],
+  A7: [0.9, 0.9, 0.8, 0.9, 0.9, 0.9, 1, 1],
+  W: [1, 0.95, 0.8, 0.9, 1, 1, 0.9, 0.95],
+};
 
-// ---- R3  Terrain / height multiplier Mz,cat (AS/NZS 1170.2 Table 4.1) ----
+// ---- R3  Terrain / height multiplier Mz,cat (AS/NZS 1170.2:2011 Table 4.1(A)) ----
 
 export const TERRAIN_CATEGORIES = ['1', '2', '2.5', '3', '4'] as const;
 export const MZCAT_HEIGHTS = [3, 5, 10, 15, 20, 30, 40, 50, 75, 100, 150, 200];
-// Rows follow MZCAT_HEIGHTS; columns follow TERRAIN_CATEGORIES.
+// Rows follow MZCAT_HEIGHTS; columns follow TERRAIN_CATEGORIES (2.5 is the mean of 2 and 3).
 export const MZCAT_TABLE: number[][] = [
-  [0.97, 0.91, 0.87, 0.83, 0.75],
-  [1.01, 0.91, 0.87, 0.83, 0.75],
-  [1.08, 1.0, 0.92, 0.83, 0.75],
-  [1.12, 1.05, 0.97, 0.89, 0.75],
-  [1.14, 1.08, 1.01, 0.94, 0.75],
-  [1.18, 1.12, 1.06, 1.0, 0.8],
-  [1.21, 1.16, 1.1, 1.04, 0.85],
-  [1.23, 1.18, 1.13, 1.07, 0.9],
+  [0.99, 0.91, 0.87, 0.83, 0.75],
+  [1.05, 0.91, 0.87, 0.83, 0.75],
+  [1.12, 1.0, 0.915, 0.83, 0.75],
+  [1.16, 1.05, 0.97, 0.89, 0.75],
+  [1.19, 1.08, 1.01, 0.94, 0.75],
+  [1.22, 1.12, 1.06, 1.0, 0.8],
+  [1.24, 1.16, 1.1, 1.04, 0.85],
+  [1.25, 1.18, 1.125, 1.07, 0.9],
   [1.27, 1.22, 1.17, 1.12, 0.98],
-  [1.31, 1.24, 1.2, 1.16, 1.03],
-  [1.36, 1.27, 1.24, 1.21, 1.11],
-  [1.39, 1.29, 1.27, 1.24, 1.16],
+  [1.29, 1.24, 1.2, 1.16, 1.03],
+  [1.31, 1.27, 1.24, 1.21, 1.11],
+  [1.32, 1.29, 1.265, 1.24, 1.16],
 ];
 
 // ---- R4  Area reduction factor Ka ----
@@ -259,6 +262,15 @@ export const PSI_TABLE: Record<string, Psi> = {
   'Roofs used for floor type activities (see AS/NZS 1170.1)': { psiS: 0.7, psiL: 0.4, psiC: 0.4, psiE: 0.3 },
   'All other roofs': { psiS: 0.7, psiL: 0, psiC: 0, psiE: 0 },
 };
+/** AS/NZS 1170.1 Table 3.1 uniformly distributed imposed floor actions (kPa), typical rows. */
+export const IMPOSED_Q: Record<string, number> = {
+  'Residential and domestic': 1.5, Offices: 3, Parking: 2.5, Retail: 4, Storage: 5, Other: 5,
+};
+/** AS/NZS 1170.1 Table 3.2 roofs (B1/VM1: 0.25 kPa for other roofs). */
+export const ROOF_Q: Record<string, number> = {
+  'Roofs used for floor type activities (see AS/NZS 1170.1)': 1.5, 'All other roofs': 0.25,
+};
+
 export const OCCUPANCY_OPTIONS = [
   'Residential and domestic', 'Offices', 'Parking', 'Retail', 'Storage', 'Other',
 ];

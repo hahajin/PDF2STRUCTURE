@@ -1,13 +1,13 @@
 // Page state of the NZS 1170 loads tool: every input is kept as the text the user typed, then
-// converted to the numbers the calculation needs. Defaults are the example values of the
-// NZS1170_Load_Methodology.xlsm workbook (a 20 x 12 m single-storey concrete panel building,
-// Auckland, IL2, 50 year life).
+// converted to the numbers the calculation needs. The example is a three-level office building,
+// 20 x 12 m on plan, in Auckland (IL2, 50 year life).
 
 import { parseNumber } from '../../units.ts';
 import { KL_ZONES, STRUCTURE_TYPES, WIND_DEFAULTS } from './nzsTables.ts';
 import {
-  LINE_DEFS, type ComponentInput, type DirectionInput, type NzsInput, type WeightLineInput, type WindFactors,
+  type ComponentInput, type DirectionInput, type LevelInput, type NzsInput, type WindFactors,
 } from './nzsCalc.ts';
+import type { Point } from './nzsGeometry.ts';
 
 export type TabId = 'summary' | 'site' | 'gravity' | 'wind' | 'snow' | 'seismic' | 'combos' | 'notes';
 export const TAB_IDS: TabId[] = ['summary', 'site', 'gravity', 'wind', 'snow', 'seismic', 'combos', 'notes'];
@@ -21,7 +21,14 @@ export interface CompRow {
   hi: string; kl: string; wind: 'Y' | 'N'; seismic: 'Y' | 'N'; spacing: string;
 }
 
-export interface LineRow { qty: string; height: string; unit: string; trib: string; incl: 'Y' | 'N' }
+export interface VertexRow { x: string; y: string }
+
+export interface LevelRow {
+  name: string; height: string; use: string; area: string; wallLength: string; slabT: string; sdl: string;
+  roofG: string; wallKpa: string; partition: string; other: string; q: string; widthX: string; widthY: string;
+}
+
+export type LevelKey = keyof LevelRow;
 
 export interface FactorTexts {
   rho: string; cdyn: string; kceWalls: string; kceRoof: string; kceComp: string; kci: string; kp: string;
@@ -31,42 +38,53 @@ export interface FactorTexts {
 export interface State {
   tab: TabId;
   // site and criteria
-  project: string; altitude: string; h: string; L: string; B: string; pitch: string; roofType: string;
-  storeys: string; hn: string; il: string; life: string; occupancy: string; roofUse: string;
+  project: string; altitude: string; pitch: string; roofType: string;
+  hn: string; il: string; life: string; roofUse: string;
+  vertices: VertexRow[];
+  /** Bottom to top; the last level is the roof. */
+  levels: LevelRow[];
+  minLateral: string;
   // gravity
-  G: string; Q: string; rhoC: string; tPanel: string; hPanel: string; lPanel: string;
+  rhoC: string; tPanel: string; hPanel: string; lPanel: string;
   // wind
-  region: string; mc: string; dirs: DirRow[]; factors: FactorTexts;
+  region: string; dirs: DirRow[]; factors: FactorTexts;
   wallArea: string; sealed: 'Sealed' | 'Not sealed'; cpiPlusOv: string; cpiMinusOv: string; parapet: string;
   // snow
   snowRegion: string; ce: string; sgUlsOv: string; sgSlsOv: string; muOv: string;
   // seismic
-  subsoil: string; Z: string; dist: string; mu: string; structure: string; t1Ov: string; wallHt: string;
-  lines: LineRow[];
+  subsoil: string; Z: string; dist: string; mu: string; structure: string; t1Ov: string;
   // component register
   comps: CompRow[];
 }
 
-const dir = (tc: string, md: string, hillH = '0', lu = '500'): DirRow =>
-  ({ tc, md, ms: '1', hillH, lu, x: '0', hill: 'Upwind', mlee: '1' });
+const dir = (tc: string, hillH = '0', lu = '500'): DirRow =>
+  ({ tc, md: '', ms: '1', hillH, lu, x: '0', hill: 'Upwind', mlee: '1' });
+
+export const floorLevel = (name: string, height = '3.2'): LevelRow => ({
+  name, height, use: 'Offices', area: '', wallLength: '', slabT: '150', sdl: '0.6', roofG: '', wallKpa: '0.6',
+  partition: '0.5', other: '0', q: '', widthX: '', widthY: '',
+});
+
+const roofLevel = (): LevelRow => ({
+  ...floorLevel('Roof'), use: '', slabT: '0', sdl: '0.25', roofG: '0.4', partition: '',
+});
 
 const comp = (
   name: string, surface: 'Wall' | 'Roof', area: string, weight: string, mup: string, kl: string,
   wind: 'Y' | 'N', spacing = '',
 ): CompRow => ({ name, surface, area, weight, tp: '0.3', mup, rp: '1', hi: '', kl, wind, seismic: 'Y', spacing });
 
-const line = (qty: string, unit: string, trib: string, incl: 'Y' | 'N' = 'Y', height = ''): LineRow =>
-  ({ qty, height, unit, trib, incl });
-
 export const defaultState = (): State => ({
   tab: 'summary',
-  project: 'Commercial building - Lot 1 DP 505338', altitude: '25', h: '5.5', L: '20', B: '12', pitch: '3',
-  roofType: 'Flat', storeys: '1', hn: '', il: '2', life: '50', occupancy: 'Offices', roofUse: 'All other roofs',
-  G: '0.2', Q: '0.25', rhoC: '24', tPanel: '150', hPanel: '5.8', lPanel: '3.5',
-  region: 'NZ2', mc: '1',
+  project: 'Office building - example', altitude: '25', pitch: '3', roofType: 'Flat', hn: '', il: '2', life: '50',
+  roofUse: 'All other roofs',
+  vertices: [{ x: '0', y: '0' }, { x: '20', y: '0' }, { x: '20', y: '12' }, { x: '0', y: '12' }],
+  levels: [floorLevel('Level 1', '3.6'), floorLevel('Level 2'), roofLevel()],
+  minLateral: '2.5',
+  rhoC: '24', tPanel: '150', hPanel: '3.2', lPanel: '3.5',
+  region: 'A6',
   dirs: [
-    dir('3', '0.9'), dir('3', '0.95'), dir('3', '0.95'), dir('3', '0.95'),
-    dir('3', '0.9', '3', '120'), dir('3', '1'), dir('3', '1'), dir('3', '0.95', '3', '120'),
+    dir('3'), dir('3'), dir('3'), dir('3'), dir('3'), dir('3'), dir('3'), dir('3'),
   ],
   factors: {
     rho: String(WIND_DEFAULTS.rho), cdyn: String(WIND_DEFAULTS.cdyn), kceWalls: String(WIND_DEFAULTS.kceWalls),
@@ -75,15 +93,7 @@ export const defaultState = (): State => ({
   },
   wallArea: '10', sealed: 'Sealed', cpiPlusOv: '', cpiMinusOv: '', parapet: '0.9',
   snowRegion: 'None', ce: '1', sgUlsOv: '', sgSlsOv: '', muOv: '',
-  subsoil: 'C', Z: '0.13', dist: '99', mu: '1.25', structure: STRUCTURE_TYPES[3].name, t1Ov: '', wallHt: '',
-  lines: [
-    line('', '', '1'), line('', '0.15', '1', 'N'), line('', '0.3', '1', 'N'), line('0', '0.15', '1'),
-    line('', '', '0.5'), line('0', '0.45', '0.5'), line('0', '0.5', '0.5'), line('0', '', '0.5'),
-    line('0', '0.4', '0.5'), line('0', '0.35', '0.5'), line('0', '2.5', '0.5'),
-    line('0', '5', '1'), line('0', '3', '1'), line('', '0.1', '1', 'N'), line('0', '10', '1'),
-    line('0', '', '1', 'Y', '0.9'), line('0', '0.3', '1'), line('0', '', '1'), line('0', '', '1'), line('0', '', '1'),
-    line('', '', '1'), line('0', '', '1'),
-  ],
+  subsoil: 'C', Z: '0.13', dist: '99', mu: '1.25', structure: STRUCTURE_TYPES[3].name, t1Ov: '',
   comps: [
     comp('Concrete wall panel (out-of-plane)', 'Wall', '', '', '1', KL_ZONES[0].name, 'Y'),
     comp('Panel fixings / cast-in connections', 'Wall', '5', '', '1', KL_ZONES[1].name, 'Y'),
@@ -104,7 +114,13 @@ export function loadState(storageKey: string): State {
       const merged: State = { ...base, ...saved, factors: { ...base.factors, ...(saved.factors ?? {}) } };
       if (!TAB_IDS.includes(merged.tab)) merged.tab = base.tab;
       if (!Array.isArray(merged.dirs) || merged.dirs.length !== base.dirs.length) merged.dirs = base.dirs;
-      if (!Array.isArray(merged.lines) || merged.lines.length !== base.lines.length) merged.lines = base.lines;
+      if (!Array.isArray(merged.vertices)) merged.vertices = base.vertices;
+      if (!Array.isArray(merged.levels) || !merged.levels.length) merged.levels = base.levels;
+      // States saved by the earlier single-storey version used the 2021 regions and typed-in Md.
+      if (!['A6', 'A7', 'W'].includes(merged.region)) {
+        merged.region = base.region;
+        merged.dirs = merged.dirs.map((d) => ({ ...d, md: '' }));
+      }
       if (!Array.isArray(merged.comps) || merged.comps.length !== base.comps.length) merged.comps = base.comps;
       return merged;
     }
@@ -133,14 +149,15 @@ export const opt = (text: string) => {
 /** Every text that has to be a number (optional ones may also be empty). */
 export function numericStrings(s: State): string[] {
   return [
-    s.altitude, s.h, s.L, s.B, s.pitch, s.hn, s.il, s.life,
-    s.G, s.Q, s.rhoC, s.tPanel, s.hPanel, s.lPanel, s.mc,
+    s.altitude, s.pitch, s.hn, s.il, s.life, s.minLateral,
+    s.rhoC, s.tPanel, s.hPanel, s.lPanel,
+    ...s.vertices.flatMap((v) => [v.x, v.y]),
+    ...s.levels.flatMap(({ name: _name, use: _use, ...numbers }) => Object.values(numbers)),
     ...s.dirs.flatMap((d) => [d.md, d.ms, d.hillH, d.lu, d.x, d.mlee]),
     ...Object.values(s.factors),
     s.wallArea, s.cpiPlusOv, s.cpiMinusOv, s.parapet,
     s.ce, s.sgUlsOv, s.sgSlsOv, s.muOv,
-    s.Z, s.dist, s.mu, s.t1Ov, s.wallHt,
-    ...s.lines.flatMap((l) => [l.qty, l.height, l.unit, l.trib]),
+    s.Z, s.dist, s.mu, s.t1Ov,
     ...s.comps.flatMap((c) => [c.area, c.weight, c.tp, c.mup, c.rp, c.hi, c.spacing]),
   ];
 }
@@ -154,12 +171,19 @@ export function buildInput(s: State): NzsInput {
     cpiPlus: val(s.factors.cpiPlus), cpiMinus: val(s.factors.cpiMinus),
   };
   const dirs: DirectionInput[] = s.dirs.map((d) => ({
-    tc: d.tc, md: val(d.md), ms: val(d.ms), hillH: val(d.hillH), lu: val(d.lu), x: val(d.x),
+    tc: d.tc, md: opt(d.md), ms: val(d.ms), hillH: val(d.hillH), lu: val(d.lu), x: val(d.x),
     upwind: d.hill === 'Upwind', mlee: val(d.mlee),
   }));
-  const lines: WeightLineInput[] = s.lines.map((l, i) => ({
-    qty: opt(l.qty), height: LINE_DEFS[i].basis === 'Len x Ht' ? opt(l.height) : null, unit: opt(l.unit),
-    trib: val(l.trib), incl: l.incl === 'Y',
+  // A vertex counts once both coordinates are typed.
+  const vertices: Point[] = s.vertices.flatMap((v) => {
+    const x = opt(v.x);
+    const y = opt(v.y);
+    return x === null || y === null ? [] : [{ x, y }];
+  });
+  const levels: LevelInput[] = s.levels.map((l) => ({
+    name: l.name, height: val(l.height), use: l.use, area: opt(l.area), wallLength: opt(l.wallLength),
+    slabT: val(l.slabT), sdl: val(l.sdl), roofG: val(l.roofG), wallKpa: val(l.wallKpa), partition: val(l.partition),
+    other: val(l.other), q: opt(l.q), widthX: opt(l.widthX), widthY: opt(l.widthY),
   }));
   const comps: ComponentInput[] = s.comps.map((c) => ({
     name: c.name, surface: c.surface, area: opt(c.area), weight: opt(c.weight), tp: val(c.tp), mup: val(c.mup),
@@ -167,14 +191,14 @@ export function buildInput(s: State): NzsInput {
   }));
 
   return {
-    altitude: val(s.altitude), h: val(s.h), L: val(s.L), B: val(s.B), pitch: val(s.pitch), hn: opt(s.hn),
-    il: val(s.il), life: val(s.life), occupancy: s.occupancy, roofUse: s.roofUse,
-    G: val(s.G), Q: val(s.Q), rhoC: val(s.rhoC), tPanel: val(s.tPanel), hPanel: val(s.hPanel), lPanel: val(s.lPanel),
-    region: s.region, mc: val(s.mc), dirs, factors,
+    altitude: val(s.altitude), vertices, levels, minLateral: val(s.minLateral), pitch: val(s.pitch), hn: opt(s.hn),
+    il: val(s.il), life: val(s.life), roofUse: s.roofUse,
+    rhoC: val(s.rhoC), tPanel: val(s.tPanel), hPanel: val(s.hPanel), lPanel: val(s.lPanel),
+    region: s.region, dirs, factors,
     wallArea: val(s.wallArea), sealed: s.sealed === 'Sealed', cpiPlusOv: opt(s.cpiPlusOv), cpiMinusOv: opt(s.cpiMinusOv),
     parapet: val(s.parapet),
     snowRegion: s.snowRegion, ce: val(s.ce), sgUlsOv: opt(s.sgUlsOv), sgSlsOv: opt(s.sgSlsOv), muOv: opt(s.muOv),
     subsoil: s.subsoil as NzsInput['subsoil'], Z: val(s.Z), dist: val(s.dist), mu: val(s.mu), structure: s.structure,
-    t1Ov: opt(s.t1Ov), wallHt: opt(s.wallHt), lines, comps,
+    t1Ov: opt(s.t1Ov), comps,
   };
 }

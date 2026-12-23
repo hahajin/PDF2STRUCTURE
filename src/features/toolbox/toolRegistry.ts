@@ -131,7 +131,7 @@ export const TOOLS: ToolDef[] = [
     id: 'nzs1170-loads',
     series: 'loads',
     title: 'NZS 1170 loads',
-    description: 'Gravity, wind, snow and earthquake loads, load combinations and component forces',
+    description: 'Multi-storey gravity, wind, snow and earthquake forces level by level from the plan outline vertices, load combinations and component forces',
     icon: Wind,
     component: lazy(() => import('./tools/nzs1170-loads/NzsLoadsTool')),
   },

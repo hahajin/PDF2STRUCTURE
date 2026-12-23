@@ -8,7 +8,7 @@ export default function CombosTab({ state, result }: TabProps) {
   if (!result) return <p className="sx-note sx-error">Fix the inputs to see the combinations.</p>;
   const c = result.combos;
   const psiRows = [
-    [`Floor: ${state.occupancy}`, c.psiFloor.psiS, c.psiFloor.psiL, c.psiFloor.psiC, c.psiFloor.psiE],
+    [`Floor: ${c.floorUse}`, c.psiFloor.psiS, c.psiFloor.psiL, c.psiFloor.psiC, c.psiFloor.psiE],
     [`Roof: ${state.roofUse}`, c.psiRoof.psiS, c.psiRoof.psiL, c.psiRoof.psiC, c.psiRoof.psiE],
   ];
   const p = c.panel;
@@ -20,7 +20,7 @@ export default function CombosTab({ state, result }: TabProps) {
       </Panel>
 
       <div className="bf-two">
-        <Panel title="2  Roof vertical actions" aside={`G = ${f(Number(state.G))}, Q = ${f(Number(state.Q))} kPa`}>
+        <Panel title="2  Roof vertical actions" aside={`G = ${f(result.gravity.roofGkpa)}, Q = ${f(result.gravity.roofQkpa)} kPa`}>
           <DataTable
             head={['Combination', 'kPa']}
             rows={[
@@ -46,7 +46,30 @@ export default function CombosTab({ state, result }: TabProps) {
         </Panel>
       </div>
 
-      <Panel className="bf-full" title="4  Load combinations (AS/NZS 1170.0 Cl 4.2)">
+      <Panel
+        className="bf-full"
+        title="4  Vertical actions by level (kN)"
+        note="Totals of the level and everything above, down to the foundation."
+      >
+        <DataTable
+          head={['Level', '1.35G', '1.2G + 1.5Q', 'G + psi_E.Q', 'Cum. 1.35G', 'Cum. 1.2G + 1.5Q']}
+          rows={[...result.gravity.levels].reverse().map((l) => [l.name, 1.35 * l.G, 1.2 * l.G + 1.5 * l.Q,
+            l.seismic, 1.35 * l.cumG, 1.2 * l.cumG + 1.5 * l.cumQ])}
+        />
+      </Panel>
+
+      <Panel
+        className="bf-full"
+        title="5  Lateral actions by level, ULS (kN)"
+        note="Minimum is the AS/NZS 1170.0 Cl 6.2.2 lateral resistance, set on the Earthquake tab. Compare storey shears as well as level forces when designing the bracing."
+      >
+        <DataTable
+          head={['Level', 'Wind along X', 'Wind along Y', 'Earthquake', 'Minimum', 'Governs X', 'Governs Y']}
+          rows={[...result.lateral].reverse().map((l) => [l.name, l.windX, l.windY, l.eq, l.minimum, l.governingX, l.governingY])}
+        />
+      </Panel>
+
+      <Panel className="bf-full" title="6  Load combinations (AS/NZS 1170.0 Cl 4.2)">
         <DataTable
           head={['Limit state', 'Combination']}
           rows={[

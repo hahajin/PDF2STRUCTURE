@@ -1,11 +1,12 @@
 // SVG drawings for the NZS 1170 loads tool:
-//   BuildingSketch   plan and elevation with the dimensions the loads are based on
+//   BuildingSketch   plan outline with its vertices and an elevation with the levels
 //   WindSectionChart building section with the ULS wall and roof-zone pressures of one wind case
 //   SpectrumChart    ULS design spectrum Cd(T) with the fundamental period marked
 // Colours follow the other toolbox tools: loads red / orange, reactions and results green,
 // structure grey, dimensions blue.
 
-import type { SeismicResult, WindCase } from './nzsCalc';
+import type { NzsResult, SeismicResult, WindCase } from './nzsCalc';
+import type { Point } from './nzsGeometry';
 
 const COLOR = {
   body: '#4b5563', fill: '#e5e9f0', dim: '#2563eb', wind: '#2563eb', suction: '#c02814', down: '#f06e00',
@@ -51,41 +52,55 @@ function DimV({ x, y1, y2, label }: { x: number; y1: number; y2: number; label: 
   );
 }
 
-export function BuildingSketch({
-  L, B, h, pitch, hn,
-}: { L: number; B: number; h: number; pitch: number; hn: number }) {
+export function BuildingSketch({ points, result }: { points: Point[]; result: NzsResult }) {
   const W = 640;
-  const H = 210;
-  if (!(L > 0 && B > 0 && h > 0)) return <p className="sx-note sx-error">Enter h, L and B.</p>;
+  const H = 300;
+  const { plan, h, gravity } = result;
 
-  // plan on the left (L horizontal, B vertical), elevation on the right (L horizontal, h vertical)
-  const s = Math.min(250 / L, 110 / Math.max(B, h));
-  const px = 40;
-  const py = 40;
-  const ex = 340;
-  const ey = 40;
+  // plan on the left, elevation (seen along Y, so X is horizontal) on the right
+  const s = Math.min(250 / plan.dx, 210 / plan.dy);
+  const px = (x: number) => 40 + (x - plan.minX) * s;
+  const py = (y: number) => 40 + (plan.dy - (y - plan.minY)) * s;
+  const base = 250;
+  const ex = 390;
+  const ew = 160;
+  const sz = 210 / h;
+  const ey = (z: number) => base - z * sz;
+  const labelEvery = Math.ceil(gravity.levels.length / 12);
 
   return (
-    <svg className="bf-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Plan and elevation of the building">
-      <text x={px} y={16} fontSize={11} fontWeight={600} fill={COLOR.body}>Plan</text>
-      <text x={ex} y={16} fontSize={11} fontWeight={600} fill={COLOR.body}>Elevation (long side)</text>
+    <svg className="bf-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Plan outline and elevation of the building">
+      <text x={40} y={16} fontSize={11} fontWeight={600} fill={COLOR.body}>Plan (vertex numbers)</text>
+      <text x={ex} y={16} fontSize={11} fontWeight={600} fill={COLOR.body}>Elevation along X</text>
 
-      <rect x={px} y={py} width={L * s} height={B * s} fill={COLOR.fill} stroke={COLOR.body} strokeWidth={1.6} />
-      <DimH x1={px} x2={px + L * s} y={py + B * s + 22} label={`L = ${n2(L)} m`} />
-      <DimV x={px + L * s + 14} y1={py} y2={py + B * s} label={`B = ${n2(B)} m`} />
+      <polygon
+        points={points.map((p) => `${px(p.x)},${py(p.y)}`).join(' ')}
+        fill={COLOR.fill} stroke={COLOR.body} strokeWidth={1.6}
+      />
+      {points.map((p, i) => (
+        <g key={i}>
+          <circle cx={px(p.x)} cy={py(p.y)} r={3} fill={COLOR.suction} />
+          <text x={px(p.x) + 4} y={py(p.y) - 4} fontSize={10} fontWeight={600} fill={COLOR.body}>{i + 1}</text>
+        </g>
+      ))}
+      <circle cx={px(plan.cx)} cy={py(plan.cy)} r={3} fill="none" stroke={COLOR.mark} strokeWidth={1.4} />
+      <DimH x1={px(plan.minX)} x2={px(plan.minX + plan.dx)} y={py(plan.minY) + 22} label={`X = ${n2(plan.dx)} m`} />
+      <DimV x={px(plan.minX + plan.dx) + 14} y1={py(plan.minY + plan.dy)} y2={py(plan.minY)} label={`Y = ${n2(plan.dy)} m`} />
 
-      <rect x={ex} y={ey + (Math.max(B, h) - h) * s} width={L * s * 0.9} height={h * s} fill={COLOR.fill} stroke={COLOR.body} strokeWidth={1.6} />
-      <DimV
-        x={ex + L * s * 0.9 + 14} y1={ey + (Math.max(B, h) - h) * s} y2={ey + Math.max(B, h) * s}
-        label={`h = ${n2(h)} m`}
-      />
-      <DimH x1={ex} x2={ex + L * s * 0.9} y={ey + Math.max(B, h) * s + 22} label={`L = ${n2(L)} m`} />
-      <line
-        x1={ex - 8} y1={ey + Math.max(B, h) * s} x2={ex + L * s * 0.9 + 8} y2={ey + Math.max(B, h) * s}
-        stroke={COLOR.body} strokeWidth={1}
-      />
-      <text x={ex} y={H - 6} fontSize={10} fill={COLOR.body}>
-        roof pitch {n2(pitch)}°, hn = {n2(hn)} m
+      <rect x={ex} y={ey(h)} width={ew} height={h * sz} fill={COLOR.fill} stroke={COLOR.body} strokeWidth={1.6} />
+      {gravity.levels.map((l, i) => (
+        <g key={i}>
+          <line x1={ex} y1={ey(l.z)} x2={ex + ew} y2={ey(l.z)} stroke={COLOR.body} strokeWidth={1} />
+          {(i % labelEvery === 0 || l.isRoof) && (
+            <text x={ex + ew + 6} y={ey(l.z) + 3} fontSize={9} fill={COLOR.body}>{`${l.name} +${n2(l.z)}`}</text>
+          )}
+        </g>
+      ))}
+      <line x1={ex - 10} y1={base} x2={ex + ew + 10} y2={base} stroke={COLOR.body} strokeWidth={2} />
+      <DimV x={ex - 18} y1={ey(h)} y2={base} label="" />
+      <text x={ex - 24} y={(ey(h) + base) / 2} textAnchor="end" fontSize={10} fill={COLOR.dim}>{`h = ${n2(h)} m`}</text>
+      <text x={W / 2} y={H - 8} textAnchor="middle" fontSize={10} fill={COLOR.body}>
+        {`Area ${n2(plan.area)} m², perimeter ${n2(plan.perimeter)} m; circle = centroid`}
       </text>
     </svg>
   );

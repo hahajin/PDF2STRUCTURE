@@ -1,4 +1,4 @@
-// NZS 1170 loads: one tab per load case (gravity, wind, snow, earthquake) plus summary and
+// NZS 1170 loads for a multi-storey building: one tab per load case (gravity, wind, snow, earthquake) plus summary and
 // combinations. Same sheet-style UI as the other tools. Yellow cells are inputs; a blank input
 // uses the default the workbook links to.
 
@@ -49,8 +49,8 @@ export default function NzsLoadsTool({ storageKey }: ToolProps) {
     setState((s) => ({ ...s, dirs: s.dirs.map((d, k) => (k === i ? { ...d, ...patch } : d)) }));
   const setComp: TabProps['setComp'] = (i, patch) =>
     setState((s) => ({ ...s, comps: s.comps.map((c, k) => (k === i ? { ...c, ...patch } : c)) }));
-  const setLine: TabProps['setLine'] = (i, patch) =>
-    setState((s) => ({ ...s, lines: s.lines.map((l, k) => (k === i ? { ...l, ...patch } : l)) }));
+  const setLevel: TabProps['setLevel'] = (i, patch) =>
+    setState((s) => ({ ...s, levels: s.levels.map((l, k) => (k === i ? { ...l, ...patch } : l)) }));
   const setFactor: TabProps['setFactor'] = (key, v) =>
     setState((s) => ({ ...s, factors: { ...s.factors, [key]: v } }));
 
@@ -70,10 +70,12 @@ export default function NzsLoadsTool({ storageKey }: ToolProps) {
     const { wind: w, snow: s, seismic: q, combos: k } = result;
     const lines = [
       `NZS 1170 loads - ${state.project}`,
+      `Building: ${result.gravity.levels.length} levels, h ${f(result.h)} m, plan area ${f(result.plan.area)} m2`,
       `Criteria: ${result.criteria.windUlsText}; snow ${result.criteria.snowText}; ${result.criteria.eqText}`,
-      `Wind: VR ${f(w.vrUls)} m/s, Vdes ${f(w.vdesUls)} m/s, q ${f(w.qUls)} kPa, force ${f(w.forceUls)} kN, roof suction ${f(w.roofSuction)} kPa, roof pressure ${f(w.roofPressure)} kPa`,
+      `Wind: VR ${f(w.vrUls)} m/s, Vdes ${f(w.vdesUls)} m/s, q ${f(w.qUls)} kPa, base shear X ${f(w.x.shear)} kN / Y ${f(w.y.shear)} kN, roof suction ${f(w.roofSuction)} kPa, roof pressure ${f(w.roofPressure)} kPa`,
       `Snow: sg ${f(s.sgUls)} kPa, s ${f(s.sUls)} kPa ULS / ${f(s.sSls)} kPa SLS`,
       `Earthquake: T1 ${f(q.t1)} s, Cd ${f(q.uls.cdDesign)}, Wt ${f(q.wt)} kN, V ${f(q.vUls)} kN ULS, governing ${q.governing}`,
+      ...result.lateral.map((l, i) => `${l.name}: G ${f(result.gravity.levels[i].G)} kN, Q ${f(result.gravity.levels[i].Q)} kN, wind X ${f(l.windX)} / Y ${f(l.windY)} kN, earthquake ${f(l.eq)} kN`),
       `Roof: downward ${f(k.roofDown)} kPa, uplift ${f(k.roofUplift)} kPa`,
     ];
     try {
@@ -97,7 +99,7 @@ export default function NzsLoadsTool({ storageKey }: ToolProps) {
     document.getElementById(`nl-tab-${TABS[n].id}`)?.focus();
   };
 
-  const props: TabProps = { state, set, setDir, setComp, setLine, setFactor, input, result };
+  const props: TabProps = { state, set, setDir, setComp, setLevel, setFactor, input, result };
   const Panel = PANELS[TAB_IDS.includes(state.tab) ? state.tab : 'summary'];
 
   return (

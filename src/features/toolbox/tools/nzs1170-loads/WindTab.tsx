@@ -1,10 +1,10 @@
 // Wind tab (W): site wind speed by direction, overall pressures for both wind cases
-// (AS/NZS 1170.2 Cl 2 and 5), then component, cladding, interior wall and roof local pressures.
+// (AS/NZS 1170.2:2011 Cl 2 and 5), storey forces level by level, then component, cladding, interior wall and roof local pressures.
 
 import { FieldGrid, NumCell, SelCell, f } from '../../sheetCells';
 import { WindSectionChart } from './LoadDiagrams';
 import type { WindCase } from './nzsCalc';
-import { KL_ZONES, TERRAIN_CATEGORIES, WIND_REGIONS } from './nzsTables';
+import { KL_ZONES, MD_DEFAULTS, TERRAIN_CATEGORIES, WIND_REGIONS } from './nzsTables';
 import { DataTable, Panel, calcField, numField, type TabProps } from './ui';
 
 const FACTORS: [keyof TabProps['state']['factors'], string, string][] = [
@@ -33,13 +33,56 @@ function CaseTables({ c }: { c: WindCase }) {
           r.pUlsA, r.pUlsB, r.pSlsA, r.pSlsB])}
       />
       <p className="sx-note">
-        Resultant horizontal force F (windward + leeward, over b x h): ULS {f(c.forceUls)} kN, SLS {f(c.forceSls)} kN.
+        Single-pressure check at roof height q(h), windward + leeward over b x h (design forces are by level above): ULS {f(c.forceUls)} kN, SLS {f(c.forceSls)} kN.
       </p>
     </Panel>
   );
 }
 
-export default function WindTab({ state, set, setDir, setComp, setFactor, input, result }: TabProps) {
+function StoreyForces({ axis, state, setLevel, result }: Pick<TabProps, 'state' | 'setLevel'> & { axis: 'x' | 'y'; result: NonNullable<TabProps['result']> }) {
+  const w = result.wind;
+  const tot = w[axis];
+  const key = axis === 'x' ? 'widthX' : 'widthY';
+  const name = axis.toUpperCase();
+  return (
+    <>
+      <div className="sx-scroll">
+        <table className="sx-table bf-table nl-levels">
+          <thead>
+            <tr>
+              <th>Wind along {name}: level</th><th className="sx-num">z (m)</th><th className="sx-num">Band height (m)</th>
+              <th className="sx-num">Width b (m)</th><th className="sx-num">Depth d (m)</th>
+              <th className="sx-num">Mz,cat</th><th className="sx-num">V (m/s)</th><th className="sx-num">q (kPa)</th>
+              <th className="sx-num">p windward</th><th className="sx-num">p leeward</th>
+              <th className="sx-num">F ULS (kN)</th><th className="sx-num">F SLS (kN)</th>
+              <th className="sx-num">Storey shear (kN)</th><th className="sx-num">Moment (kN.m)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {w.levels.map((l, i) => {
+              const a = l[axis];
+              return (
+                <tr key={i}>
+                  <td className="bf-label">{l.name}</td>
+                  <td className="bf-calc">{f(l.z)}</td>
+                  <td className="bf-calc">{f(l.trib)}</td>
+                  <NumCell value={state.levels[i][key]} placeholder={f(a.width)} onChange={(v) => setLevel(i, { [key]: v })} />
+                  {[a.depth, l.mzcat, l.v, l.q, a.pWindward, a.pLeeward, a.force, a.forceSls, a.shear, a.moment]
+                    .map((v, k) => <td key={k} className="bf-calc">{f(v)}</td>)}
+                </tr>
+              );
+            }).reverse()}
+          </tbody>
+        </table>
+      </div>
+      <p className="sx-note">
+        Wind along {name}: base shear ULS {f(tot.shear)} kN, SLS {f(tot.shearSls)} kN, overturning moment {f(tot.moment)} kN.m.
+      </p>
+    </>
+  );
+}
+
+export default function WindTab({ state, set, setDir, setComp, setLevel, setFactor, input, result }: TabProps) {
   const nf = (k: Parameters<typeof numField>[2], label: string, title?: string, ph?: string) =>
     numField(state, set, k, label, title, ph);
   const w = result?.wind;
@@ -49,16 +92,14 @@ export default function WindTab({ state, set, setDir, setComp, setFactor, input,
     <>
       <div className="nl-top">
         <div className="sx-stack">
-          <Panel title="1  Wind criteria">
+          <Panel title="1  Wind criteria" note="Regions as in AS/NZS 1170.2:2011: A6 and A7 cover most of New Zealand (A7 is a lee zone), W is the Wellington area. Confirm the region and Mlee from Figure 3.1.">
             <FieldGrid
               fields={[
                 { label: 'Wind region', cell: <SelCell value={state.region} options={WIND_REGIONS.map((r) => r.id)} onChange={(v) => set({ region: v })} /> },
-                nf('mc', 'Climate change Mc', 'AS/NZS 1170.2 Cl 3.3'),
                 calcField('ULS APoE', crit?.windUlsText ?? '-'),
                 calcField('SLS1 APoE', crit?.windSlsText ?? '-'),
                 calcField('VR ULS (m/s)', f(w?.vrUls)),
                 calcField('VR SLS (m/s)', f(w?.vrSls)),
-                calcField('VR ULS, 2011 Region A', f(w?.vrUlsRegionA2011), 'Cross-check: 67 - 41 R^-0.1'),
                 calcField('Height z used (m)', f(w?.heightUsed)),
               ]}
             />
@@ -75,8 +116,8 @@ export default function WindTab({ state, set, setDir, setComp, setFactor, input,
         <Panel title="Wind pressures on the building section" aside="ULS, kPa">
           {w ? (
             <div className="nl-charts">
-              <WindSectionChart wcase={w.cases[0]} h={input.h} qUls={w.qUls} />
-              <WindSectionChart wcase={w.cases[1]} h={input.h} qUls={w.qUls} />
+              <WindSectionChart wcase={w.cases[0]} h={result!.h} qUls={w.qUls} />
+              <WindSectionChart wcase={w.cases[1]} h={result!.h} qUls={w.qUls} />
             </div>
           ) : <p className="sx-note sx-error">Fix the inputs to see the chart.</p>}
         </Panel>
@@ -84,8 +125,8 @@ export default function WindTab({ state, set, setDir, setComp, setFactor, input,
 
       <Panel
         className="bf-full"
-        title="3  Site wind speed by direction (Vsit,beta = VR . Mc . Md . Mz,cat . Ms . Mt)"
-        note="Md and Ms are entered as given by the standard for each direction. Hill inputs: H height, Lu half-height length, x distance from the crest. Mt = Mh . Mlee . altitude factor (above 500 m)."
+        title="3  Site wind speed by direction at roof height (Vsit,beta = VR . Md . Mz,cat . Ms . Mt)"
+        note="Blank Md uses Table 3.2 for the region. Ms is entered for each direction. Hill inputs: H height, Lu half-height length, x distance from the crest. Mt = Mh . Mlee . altitude factor (above 500 m)."
       >
         <div className="sx-scroll">
           <table className="sx-table bf-table nl-table-sel">
@@ -105,7 +146,7 @@ export default function WindTab({ state, set, setDir, setComp, setFactor, input,
                   <tr key={i}>
                     <td className="bf-label">{r?.name ?? i + 1}</td>
                     <SelCell value={d.tc} options={[...TERRAIN_CATEGORIES]} onChange={(v) => setDir(i, { tc: v })} />
-                    <NumCell value={d.md} onChange={(v) => setDir(i, { md: v })} />
+                    <NumCell value={d.md} placeholder={f(MD_DEFAULTS[state.region]?.[i])} onChange={(v) => setDir(i, { md: v })} />
                     <NumCell value={d.ms} onChange={(v) => setDir(i, { ms: v })} />
                     <NumCell value={d.hillH} onChange={(v) => setDir(i, { hillH: v })} />
                     <NumCell value={d.lu} onChange={(v) => setDir(i, { lu: v })} />
@@ -136,17 +177,26 @@ export default function WindTab({ state, set, setDir, setComp, setFactor, input,
 
       {w && (
         <>
+          <Panel
+            className="bf-full"
+            title="4  Wind forces by level"
+            note="Windward Cp,e = 0.8 with q(z) at each level; leeward Cp,e from d/b with q at roof height; Ka = 1 on windward and leeward walls (Cl 5.4.2). The band is half the storey below and above; the roof takes the parapet. A blank width uses the overall plan dimension - enter a smaller one for a set-back level. Design speed is the largest of the eight directions."
+          >
+            <StoreyForces axis="x" state={state} setLevel={setLevel} result={result!} />
+            <StoreyForces axis="y" state={state} setLevel={setLevel} result={result!} />
+          </Panel>
+
           <CaseTables c={w.cases[0]} />
           <CaseTables c={w.cases[1]} />
           <Panel
             className="bf-full"
-            title="4  Governing overall wind actions"
+            title="5  Overall roof actions"
             note="Like the workbook, the roof pressures take all five zones of both cases, including a zone that does not exist for the building (n/a). That is conservative for downward pressure."
           >
             <DataTable
               head={['Action', 'ULS', 'SLS', 'Unit']}
               rows={[
-                ['Lateral wind force F (governing case)', w.forceUls, w.forceSls, 'kN'],
+                ['Total roof uplift (governing net pressure x roof area)', w.roofUpliftKn, null, 'kN'],
                 ['Roof uplift, net (min of Case A zones)', w.upliftUls, null, 'kPa'],
                 ['Roof downward pressure, net (max of Case B zones)', w.downUls, null, 'kPa'],
               ]}
@@ -155,7 +205,7 @@ export default function WindTab({ state, set, setDir, setComp, setFactor, input,
 
           <Panel
             className="bf-full"
-            title="5  Components and cladding"
+            title="6  Components and cladding"
             note={`Local pressure factor a: walls ${f(w.aWall)} m, roof ${f(w.aRoof)} m. Roof zone Cp,e is the envelope of both wind cases; leeward wall governing Cp,e = ${f(w.leewardGov)}.`}
           >
             <DataTable
@@ -198,7 +248,7 @@ export default function WindTab({ state, set, setDir, setComp, setFactor, input,
 
           <div className="nl-top">
             <div className="sx-stack">
-              <Panel title="6  Element inputs" note="Cladding area is the tributary area for Ka. Parapet upstand reduces the roof edge local factor Kl (Kr, Table 5.7); corners are not reduced.">
+              <Panel title="7  Element inputs" note="Cladding area is the tributary area for Ka. Parapet upstand reduces the roof edge local factor Kl (Kr, Table 5.7); corners are not reduced.">
                 <FieldGrid
                   fields={[
                     nf('wallArea', 'Cladding trib. area (m2)'),
@@ -219,14 +269,14 @@ export default function WindTab({ state, set, setDir, setComp, setFactor, input,
             </Panel>
           </div>
 
-          <Panel className="bf-full" title="7  Exterior wall cladding pressures" aside={`outward ${f(w.cladOut)} / inward ${f(w.cladIn)} kPa ULS (net)`}>
+          <Panel className="bf-full" title="8  Exterior wall cladding pressures" aside={`outward ${f(w.cladOut)} / inward ${f(w.cladIn)} kPa ULS (net)`}>
             <DataTable
               head={['Zone', 'Cp,e', 'Ka', 'Kl', 'Cp,e.Kl', 'Ext ULS', 'Ext SLS', 'Net ULS Cp,i+', 'Net ULS Cp,i-', 'Net SLS Cp,i+', 'Net SLS Cp,i-', 'Basis']}
               rows={w.cladding.map((r) => [r.name, r.cpe, r.ka, r.kl, r.cpeKl, r.extUls, r.extSls, r.netUlsPlus, r.netUlsMinus, r.netSlsPlus, r.netSlsMinus, r.basis])}
             />
           </Panel>
 
-          <Panel className="bf-full" title="8  Roof local zones (suction)">
+          <Panel className="bf-full" title="9  Roof local zones (suction)">
             <DataTable
               head={['Zone', 'Cp,e', 'A (m2)', 'Ka', 'Kl', 'Kr', 'Kl.Kr (>=1)', 'Cp,e.Kl', 'p ULS (kPa)', 'p SLS (kPa)', 'Note']}
               rows={w.localRoof.map((r) => [r.name, r.cpe, r.area, r.ka, r.kl, r.kr, r.klEff, r.cpeKl, r.pUls, r.pSls, r.note])}

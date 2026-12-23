@@ -38,6 +38,7 @@ export default function SnowTab({ state, set, input, result }: TabProps) {
               ['Shape factor mu', s.mu, s.mu],
               ['Exposure Ce', s.ce, s.ce],
               ['Roof snow load s (kPa)', s.sUls, s.sSls],
+              ['Total on the roof (kN)', s.totalUls, s.totalSls],
             ] : []}
           />
           {s && (
